@@ -406,7 +406,8 @@ where_sub.sql
 
  ClickHouse | File
 ------------|-----------------
- 23+        | where_sub.out
+ 26.3+      | where_sub.out
+ < 26.3     | where_sub_2.out
 
 window_functions.sql
 --------------------

@@ -1,0 +1,124 @@
+CREATE SERVER where_sub_loopback FOREIGN DATA WRAPPER clickhouse_fdw OPTIONS(dbname 'where_sub_test', driver 'binary');
+CREATE USER MAPPING FOR CURRENT_USER SERVER where_sub_loopback;
+CREATE SERVER where_sub_admin FOREIGN DATA WRAPPER clickhouse_fdw;
+CREATE USER MAPPING FOR CURRENT_USER SERVER where_sub_admin;
+CALL clickhouse_perform('where_sub_admin', 'DROP DATABASE IF EXISTS where_sub_test');
+CALL clickhouse_perform('where_sub_admin', 'CREATE DATABASE where_sub_test');
+CALL clickhouse_perform('where_sub_admin', $$
+    CREATE TABLE where_sub_test.orders  (
+        id     Int32,
+        date   Date,
+        class  String
+    ) ENGINE = MergeTree ORDER BY (id);
+$$);
+CALL clickhouse_perform('where_sub_admin', $$
+    CREATE TABLE where_sub_test.lines (
+        order_id    Int32,
+        num         Int32,
+        created_at  Date,
+        updated_at  Date
+    ) ENGINE = MergeTree ORDER BY (order_id, num);
+$$);
+CREATE SCHEMA where_sub;
+IMPORT FOREIGN SCHEMA "where_sub_test" FROM SERVER where_sub_loopback INTO where_sub;
+-- \d where_sub.orders
+-- \d where_sub.lines
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT class, COUNT(*) AS order_count
+  FROM where_sub.orders
+ WHERE date >= date '2025-07-01'
+   AND date < date(date '2025-07-01' + interval '3month')
+   AND EXISTS (
+       SELECT * FROM where_sub.lines
+        WHERE order_id = id AND created_at < updated_at
+   )
+ GROUP BY class
+ ORDER BY class;
+                                                                                                                                              QUERY PLAN                                                                                                                                              
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan
+   Output: orders.class, (count(*))
+   Relations: Aggregate on ((orders) LEFT SEMI JOIN (lines))
+   Remote SQL: SELECT r1.class, count(*) FROM  where_sub_test.orders r1 LEFT SEMI JOIN where_sub_test.lines r3 ON (((r3.created_at < r3.updated_at)) AND ((r1.id = r3.order_id))) WHERE ((r1.date >= '07-01-2025')) AND ((r1.date < '10-01-2025')) GROUP BY r1.class ORDER BY r1.class ASC NULLS LAST
+(4 rows)
+
+-- Only one of order 1's two lines satisfies num <> id.
+CALL clickhouse_perform('where_sub_admin', $$
+    INSERT INTO where_sub_test.orders VALUES
+        (1, '2025-07-05', 'a'), (2, '2025-07-06', 'b')
+$$);
+CALL clickhouse_perform('where_sub_admin', $$
+    INSERT INTO where_sub_test.lines VALUES
+        (1, 1, '2025-07-01', '2025-07-02'),
+        (1, 9, '2025-07-01', '2025-07-02'),
+        (2, 2, '2025-07-01', '2025-07-02')
+$$);
+-- Postgres runs these joins locally with ClickHouse versions before 26.3.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM where_sub.orders
+ WHERE EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
+ ORDER BY id;
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
+ Sort
+   Output: orders.id
+   Sort Key: orders.id
+   ->  Hash Semi Join
+         Output: orders.id
+         Hash Cond: (orders.id = lines.order_id)
+         Join Filter: (lines.num <> orders.id)
+         ->  Foreign Scan on where_sub.orders
+               Output: orders.id, orders.date, orders.class
+               Remote SQL: SELECT id FROM where_sub_test.orders ORDER BY id ASC NULLS LAST
+         ->  Hash
+               Output: lines.order_id, lines.num
+               ->  Foreign Scan on where_sub.lines
+                     Output: lines.order_id, lines.num
+                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines ORDER BY order_id ASC NULLS LAST
+(15 rows)
+
+SELECT id FROM where_sub.orders
+ WHERE EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
+ ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM where_sub.orders
+ WHERE NOT EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
+ ORDER BY id;
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
+ Sort
+   Output: orders.id
+   Sort Key: orders.id
+   ->  Hash Anti Join
+         Output: orders.id
+         Hash Cond: (orders.id = lines.order_id)
+         Join Filter: (lines.num <> orders.id)
+         ->  Foreign Scan on where_sub.orders
+               Output: orders.id, orders.date, orders.class
+               Remote SQL: SELECT id FROM where_sub_test.orders ORDER BY id ASC NULLS LAST
+         ->  Hash
+               Output: lines.order_id, lines.num
+               ->  Foreign Scan on where_sub.lines
+                     Output: lines.order_id, lines.num
+                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines
+(15 rows)
+
+SELECT id FROM where_sub.orders
+ WHERE NOT EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
+ ORDER BY id;
+ id 
+----
+  2
+(1 row)
+
+CALL clickhouse_perform('where_sub_admin', 'DROP DATABASE where_sub_test');
+DROP USER MAPPING FOR CURRENT_USER SERVER where_sub_loopback;
+DROP SERVER where_sub_loopback CASCADE;
+NOTICE:  drop cascades to 2 other objects
+DETAIL:  drop cascades to foreign table where_sub.lines
+drop cascades to foreign table where_sub.orders

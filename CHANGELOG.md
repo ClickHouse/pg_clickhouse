@@ -47,6 +47,10 @@ All notable changes to this project will be documented in this file. It uses the
     connect. A server that already stores an invalid value raises an error on
     connect, and will not restore from a dump, until fixed with `ALTER SERVER`.
     Thanks to Kevin Biju for the patch ([#478])!
+*   Fixed `EXISTS` subqueries that could return too few rows in ClickHouse.
+    For `EXISTS` and `NOT EXISTS`, pg_clickhouse now puts conditions such as
+    `lines.num <> orders.id` in the join's `ON` clause. Postgres runs these
+    joins locally with ClickHouse versions before 26.3 ([#347]).
 
 ### 🚀 Distribution
 
@@ -73,6 +77,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#483 Fix date subtraction in ClickHouse"
   [#478]: https://github.com/ClickHouse/pg_clickhouse/pull/478
     "ClickHouse/pg_clickhouse#478 Validate port, driver, and compression server options"
+  [#347]: https://github.com/ClickHouse/pg_clickhouse/pull/347
+    "ClickHouse/pg_clickhouse#347 Fix pushdown of EXISTS and NOT EXISTS"
 
 ## [v0.11.1] — 2026-11-09
 

@@ -2314,6 +2314,48 @@ extract_join_equals(List* conds, List** to) {
 }
 
 /*
+ * ClickHouse LEFT SEMI JOIN exposes one arbitrary match to WHERE. LEFT ANTI
+ * JOIN exposes none. Put inner conditions in ON even when Postgres marks
+ * them is_pushed_down.
+ */
+static List*
+extract_inner_conds(List* conds, Relids innerrelids, List** to) {
+    ListCell* lc;
+    List* res = NIL;
+
+    foreach (lc, conds) {
+        RestrictInfo* rinfo = lfirst_node(RestrictInfo, lc);
+
+        if (bms_overlap(rinfo->clause_relids, innerrelids)) {
+            *to = lappend(*to, rinfo);
+        } else {
+            res = lappend(res, rinfo);
+        }
+    }
+    return res;
+}
+
+static bool
+semi_join_needs_nonequi_on(
+    List* joinclauses,
+    RelOptInfo* outerrel,
+    RelOptInfo* innerrel
+) {
+    ListCell* lc;
+
+    foreach (lc, joinclauses) {
+        RestrictInfo* rinfo = lfirst_node(RestrictInfo, lc);
+
+        if (bms_overlap(rinfo->clause_relids, outerrel->relids) &&
+            bms_overlap(rinfo->clause_relids, innerrel->relids) &&
+            !is_simple_join_clause((Expr*)rinfo)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
  * Check if reltarget is safe for semi-join pushdown. Returns false if the
  * target references columns from the inner relation that aren't in outer
  * relation.
@@ -2571,16 +2613,12 @@ foreign_join_ok(
     case JOIN_SEMI:
     case JOIN_ANTI:
 
-        /*
-         * For semi/anti-join, inner's conditions go to joinclauses (ON),
-         * outer's conditions go to remote_conds (WHERE). Extract join key
-         * equalities to joinclauses for the ON clause.
-         */
         fpinfo->joinclauses = list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
         fpinfo->remote_conds =
             list_concat(fpinfo->remote_conds, fpinfo_o->remote_conds);
-        fpinfo->remote_conds =
-            extract_join_equals(fpinfo->remote_conds, &fpinfo->joinclauses);
+        fpinfo->remote_conds = extract_inner_conds(
+            fpinfo->remote_conds, innerrel->relids, &fpinfo->joinclauses
+        );
 
         /*
          * Subquery-wrapping a join-typed input would require its
@@ -2641,6 +2679,21 @@ foreign_join_ok(
         }
         if (!has_equi_key) {
             return false;
+        }
+
+        /*
+         * ClickHouse before 26.3 rejects non-equality ON conditions across
+         * both sides with join_use_nulls enabled. ClickHouse 23.x rejects them
+         * regardless. Check last to avoid unnecessary connections during
+         * planning.
+         */
+        if (semi_join_needs_nonequi_on(fpinfo->joinclauses, outerrel, innerrel)) {
+            UserMapping* user = chfdw_rel_user_mapping(root, joinrel);
+
+            if (user == NULL ||
+                !chfdw_version_ge(chfdw_get_server_version(user), 26, 3)) {
+                return false;
+            }
         }
     }
 
