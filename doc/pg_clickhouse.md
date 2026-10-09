@@ -136,8 +136,14 @@ CREATE SERVER taxi_srv FOREIGN DATA WRAPPER clickhouse_fdw
 
 The supported options are:
 
-*   `driver`: The ClickHouse connection driver to use, either "binary" or
-    "http". **Required.**
+*   `driver`: Choose "binary", "http", or "local". **Required.** The "local"
+    driver runs each query in a new `clickhouse local` process. See
+    [Data Lake Catalogs](#data-lake-catalogs).
+*   `catalog_url`: URL of the catalog to open with the "local" driver. Each
+    query opens it as a [DataLakeCatalog] database named by `dbname`.
+*   `catalog_settings`: Settings for the catalog at `catalog_url`. List
+    settings as `name value` pairs separated by commas, for example
+    `catalog_type 'rest', warehouse 'demo'`.
 *   `compression`: Native-protocol compression for the "binary" driver, one of
     "none", "lz4", or "zstd". Defaults to "lz4". Ignored by the "http" driver.
 *   `dbname`: The ClickHouse database to use upon connecting. Defaults to
@@ -145,7 +151,7 @@ The supported options are:
 *   `host`: The host name of the ClickHouse server. Defaults to "localhost";
 *   `min_tls_version`: Minimum TLS protocol version to negotiate on connections
     that use TLS. One of `TLSv1`, `TLSv1.1`, `TLSv1.2`, or `TLSv1.3`. Defaults
-    to the TLS library's own minimum. Applies to both drivers.
+    to the TLS library's own minimum. Applies to "binary" and "http".
 *   `port`: The port to connect to on the ClickHouse server. Defaults as
     follows:
     *   9440 if `driver` is "binary" and `host` is a ClickHouse Cloud host
@@ -222,6 +228,9 @@ The supported options are:
 
 *   `user`: The name of the ClickHouse user. Defaults to "default".
 *   `password`: The password of the ClickHouse user.
+*   `catalog_settings`: [DataLakeCatalog] settings for this user, such as
+    catalog and object store credentials. These override server settings
+    with the same name.
 
 ### ALTER USER MAPPING
 
@@ -400,6 +409,51 @@ can create no tables without reporting an error. Check ClickHouse server logs
 for errors. If ClickHouse cannot read a selected table's metadata, `IMPORT`
 fails and reports that error. Use `EXCEPT` to skip tables whose metadata
 cannot be read.
+
+Use the "local" driver to query a catalog without a ClickHouse server.
+Each query starts a new `clickhouse local` process and opens the catalog at
+`catalog_url` using settings from the foreign server and user mapping.
+
+```sql
+CREATE SERVER lake_srv FOREIGN DATA WRAPPER clickhouse_fdw
+OPTIONS (
+    driver 'local',
+    dbname 'lake',
+    catalog_url 'http://rest-catalog:8181/v1',
+    catalog_settings 'catalog_type rest, warehouse demo'
+);
+
+CREATE USER MAPPING FOR CURRENT_USER SERVER lake_srv
+OPTIONS (catalog_settings 'catalog_credential ''id:secret''');
+```
+
+Import the catalog into a PostgreSQL schema:
+
+```sql
+CREATE SCHEMA lake;
+IMPORT FOREIGN SCHEMA lake FROM SERVER lake_srv INTO lake;
+```
+
+Set [`pg_clickhouse.clickhouse_path`](#pg_clickhouseclickhouse_path) to the
+absolute path of the `clickhouse` executable. When using `catalog_url`,
+choose a database name other than "default" for `dbname`.
+
+Users need `pg_execute_server_program` privileges to run queries, including
+through views. `clickhouse local` runs as the PostgreSQL operating system
+user and can access the same files and network services.
+
+The driver enables the ClickHouse setting for the chosen `catalog_type`,
+such as `allow_experimental_database_iceberg` for "rest".
+`IMPORT FOREIGN SCHEMA` runs a separate query for each table's columns.
+
+`INSERT` and `COPY FROM` look up column types first, then send all rows to
+one process and wait for it to finish. To write to Iceberg tables, enable
+`allow_experimental_insert_into_iceberg` in the foreign server's `settings`.
+
+`clickhouse local` runs in the PostgreSQL data directory and writes temporary
+files under `pgsql_tmp`. Keep any local warehouse inside the data directory.
+PostgreSQL stops any running process when a query is canceled or a scan
+ends early with `LIMIT`.
 
 ### CREATE FOREIGN TABLE
 
@@ -1138,6 +1192,17 @@ Queries on this table now use `final 1` along with its other settings.
 [`clickhouse_perform()`](#clickhouse_perform) use only built-in settings and
 `pg_clickhouse.session_settings`; the `settings` options apply to queries and
 inserts on foreign tables.
+
+#### `pg_clickhouse.clickhouse_path`
+
+Set `pg_clickhouse.clickhouse_path` to the absolute path of the `clickhouse`
+executable to enable the "local" driver. Only superusers can set it.
+
+```sql
+ALTER SYSTEM SET pg_clickhouse.clickhouse_path = '/usr/bin/clickhouse';
+```
+
+See [Data Lake Catalogs](#data-lake-catalogs) for details.
 
 #### `pg_clickhouse.pushdown_regex`
 
