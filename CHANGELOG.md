@@ -36,6 +36,13 @@ All notable changes to this project will be documented in this file. It uses the
     1.7 to 8, depending on the columns. A scan no longer builds a tuple with
     every column of the foreign table for each row, and it reads the clock
     only for `EXPLAIN (ANALYZE)` ([#507]).
+*   Added a `tls_server_name` server option to set the name sent as TLS
+    Server Name Indication (SNI) and matched against the server certificate,
+    so that `host` can be an IP address or a DNS name that differs from the
+    name on the certificate, such as a private endpoint for a ClickHouse Cloud
+    service. Defaults to `host`. Applies to both drivers, and the `secure`
+    option's `auto` mode treats a ClickHouse Cloud `tls_server_name` like a
+    cloud `host` ([#462]).
 
 ### 🐞 Bug Fixes
 
@@ -138,6 +145,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#508 Send long send_timeout with the built-in settings"
   [#565]: https://github.com/ClickHouse/pg_clickhouse/pull/565
     "ClickHouse/pg_clickhouse#565 Apply conditions without table columns to joins in ClickHouse"
+  [#462]: https://github.com/ClickHouse/pg_clickhouse/pull/462
+    "ClickHouse/pg_clickhouse#462 Add tls_server_name option for SNI independent of host"
 
 ## [v0.11.1] — 2026-11-09
 
