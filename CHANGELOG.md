@@ -33,6 +33,9 @@ All notable changes to this project will be documented in this file. It uses the
     `toStartOfInterval` when the stride is a constant interval without months
     and the origin is a constant. Thanks to [Riley Durbin](https://github.com/rdurb)
     for the PR ([#472])!
+*   Added pushdown for TimescaleDB `time_bucket(interval, timestamptz)`, with
+    or without an origin, to `toStartOfInterval`, and for TimescaleDB `first()`
+    and `last()` to `argMin` and `argMax` ([#471]).
 
 ### 🐞 Bug Fixes
 
@@ -85,6 +88,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#347 Fix pushdown of EXISTS and NOT EXISTS"
   [#472]: https://github.com/ClickHouse/pg_clickhouse/pull/472
     "ClickHouse/pg_clickhouse#472 Push down date_bin() to toStartOfInterval"
+  [#471]: https://github.com/ClickHouse/pg_clickhouse/issues/471
+    "ClickHouse/pg_clickhouse#471 Push down TimescaleDB time_bucket(), first(), and last()"
 
 ## [v0.11.1] — 2026-11-09
 
