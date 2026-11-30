@@ -174,8 +174,9 @@ openssl_min_proto_version(tls_version v) {
 }
 
 /*
- * Wrap conn->fd in TLS. tls_name is sent as SNI and the server certificate is
- * verified against it; it may differ from the host the socket was dialed to.
+ * Wrap conn->fd in TLS. tls_name is sent as SNI (unless it is an IP literal)
+ * and the server certificate is verified against it; it may differ from the
+ * host the socket was dialed to.
  */
 static void
 tls_connect(
@@ -233,7 +234,17 @@ tls_connect(
             errdetail("SSL_new failed")
         );
     }
-    SSL_set_tlsext_host_name(conn->ssl, tls_name);
+    /*
+     * RFC 6066 forbids IP literals in SNI, so send it only for DNS names.
+     * SSL_set1_host below handles both: since OpenSSL 3.0 it matches an IP
+     * literal against the certificate's IP SANs.
+     */
+    ASN1_OCTET_STRING* ip = a2i_IPADDRESS(tls_name);
+    if (ip) {
+        ASN1_OCTET_STRING_free(ip);
+    } else {
+        SSL_set_tlsext_host_name(conn->ssl, tls_name);
+    }
     SSL_set_hostflags(conn->ssl, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
     if (SSL_set1_host(conn->ssl, tls_name) != 1) {
         ereport(
