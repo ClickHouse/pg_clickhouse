@@ -35,13 +35,18 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed pushdown of `lead()` and `lag()` by omitting window frame clauses.
     ClickHouse rejects these clauses, and Postgres ignores them for these
     functions ([#475]).
-*   Fixed ClickHouse errors when casting through `text` to `varchar` or `numeric`.
-    These casts previously sent `FixedString` without a length or `Decimal`
-    without a precision ([#476]).
+*   Fixed ClickHouse errors when casting through `text` to `varchar` or
+    `numeric`. These casts previously sent `FixedString` without a length or
+    `Decimal` without a precision ([#476]).
 *   Fixed errors in ClickHouse queries such as `current_date - date(ts)`.
     Since v0.11.1, casting a timestamp to `date` produces a `Date32` value.
     ClickHouse rejects `-` on `Date32`, so pg_clickhouse now uses `dateDiff()`
     to count days between dates and sends date literals as `Date32` ([#483]).
+*   `CREATE SERVER` and `ALTER SERVER` now reject invalid `port`, `driver`,
+    and `compression` values, which were previously ignored or failed on
+    connect. A server that already stores an invalid value raises an error on
+    connect, and will not restore from a dump, until fixed with `ALTER SERVER`.
+    Thanks to Kevin Biju for the patch ([#478])!
 
 ### 🚀 Distribution
 
@@ -66,6 +71,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#479 Run more math, text, and encoding functions in ClickHouse"
   [#483]: https://github.com/ClickHouse/pg_clickhouse/pull/483
     "ClickHouse/pg_clickhouse#483 Fix date subtraction in ClickHouse"
+  [#478]: https://github.com/ClickHouse/pg_clickhouse/pull/478
+    "ClickHouse/pg_clickhouse#478 Validate port, driver, and compression server options"
 
 ## [v0.11.1] — 2026-11-09
 
