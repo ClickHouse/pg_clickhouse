@@ -3003,7 +3003,7 @@ foreign_grouping_ok(PlannerInfo* root, RelOptInfo* grouped_rel, Node* havingQual
              * If it would be a foreign param, we can't put it into the tlist,
              * so we have to fail.
              */
-            if (is_foreign_param(root, grouped_rel, expr)) {
+            if (chfdw_is_foreign_param(root, grouped_rel, expr)) {
                 return false;
             }
 
@@ -3399,7 +3399,7 @@ foreign_window_ok(PlannerInfo* root, RelOptInfo* window_rel) {
         /*
          * If it would be a foreign param, we can't put it into the tlist.
          */
-        if (is_foreign_param(root, window_rel, expr)) {
+        if (chfdw_is_foreign_param(root, window_rel, expr)) {
             return false;
         }
 

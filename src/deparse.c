@@ -1877,7 +1877,7 @@ is_shippable_subplan(SubPlan* subplan, foreign_glob_cxt* glob_cxt, ExprTruthCtx 
  * expression into).
  */
 bool
-is_foreign_param(PlannerInfo* root, RelOptInfo* baserel, Expr* expr) {
+chfdw_is_foreign_param(PlannerInfo* root, RelOptInfo* baserel, Expr* expr) {
     if (expr == NULL) {
         return false;
     }
