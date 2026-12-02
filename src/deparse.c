@@ -4583,6 +4583,67 @@ unwrapTimeZone(Expr** arg) {
 }
 
 /*
+ * Deparse source binned into stride microseconds, aligned to origin, as
+ * PostgreSQL date_bin() and TimescaleDB time_bucket() do.
+ *
+ * toStartOfInterval() with the stride in its natural unit, such as INTERVAL 5
+ * HOUR, returns different bins than date_bin():
+ *
+ *   - An interval of an hour or longer aligns to local midnight, so the bins
+ *     start again each day. date_bin() counts every bin from origin.
+ *   - An interval of a second or longer returns DateTime, which cannot hold
+ *     a time before 1970.
+ *
+ * So write every stride in microseconds on a DateTime64(6) instead. Such an
+ * interval aligns to the Unix epoch, in UTC, and keeps the full range. To
+ * align to origin instead, subtract the offset of origin from the epoch,
+ * modulo stride, before binning, and add it back afterwards. Omit the shift
+ * when stride divides the offset, as the bins are then the same.
+ */
+static void
+deparseDateBin(
+    Expr* source,
+    int64 stride,
+    TimestampTz origin,
+    deparse_expr_cxt* context
+) {
+    StringInfo buf = context->buf;
+    int64 epoch    = (int64)(POSTGRES_EPOCH_JDATE - UNIX_EPOCH_JDATE) * USECS_PER_DAY;
+    int64 offset   = origin % stride;
+
+    /* Sum the two remainders modulo stride without overflow */
+    if (offset < 0) {
+        offset += stride;
+    }
+    epoch %= stride;
+    offset = offset >= stride - epoch ? offset - (stride - epoch) : offset + epoch;
+
+    if (offset) {
+        appendStringInfoChar(buf, '(');
+    }
+    appendStringInfoString(buf, "toStartOfInterval(toDateTime64(");
+    deparseExpr(source, context);
+    appendStringInfoString(buf, ", 6");
+    if (exprType(strip_implicit_coercions((Node*)source)) == DATEOID) {
+        /*
+         * The implicit cast from date deparses as the bare Date. PostgreSQL
+         * casts a date to midnight in TimeZone, so name that zone here, as
+         * the explicit cast does. Unlike the functions that take
+         * appendTimeZoneArg(), toDateTime64() accepts a zone with a Date.
+         */
+        appendStringInfo(buf, ", %s", QUOTED_TZ);
+    }
+    appendStringInfoChar(buf, ')');
+    if (offset) {
+        appendStringInfo(buf, " - INTERVAL " INT64_FORMAT " MICROSECOND", offset);
+    }
+    appendStringInfo(buf, ", INTERVAL " INT64_FORMAT " MICROSECOND)", stride);
+    if (offset) {
+        appendStringInfo(buf, " + INTERVAL " INT64_FORMAT " MICROSECOND)", offset);
+    }
+}
+
+/*
  * Format timestamp arg as wall clock string in zone, NULL for TimeZone.
  * Decoder casts DateTime to timestamp in TimeZone, so timestamp wall clock is
  * in TimeZone. Date takes midnight in TimeZone, as PostgreSQL casts it
@@ -4755,6 +4816,22 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
             }
             appendTimeZoneArg(list_nth(node->args, 1), NULL, context);
             appendStringInfoChar(buf, ')');
+            return;
+        }
+        case CF_DATE_BIN:
+        case CF_TIME_BUCKET: {
+            /* time_bucket() defaults to Monday, 2000-01-03 00:00:00 UTC */
+            TimestampTz origin = 2 * USECS_PER_DAY;
+            int64 stride       = 0;
+            bool fixed PG_USED_FOR_ASSERTS_ONLY;
+
+            /* chfdw_is_shippable() validated the stride and the origin */
+            fixed = chfdw_stride_usecs(linitial(node->args), &stride);
+            Assert(fixed);
+            if (list_length(node->args) == 3) {
+                origin = DatumGetTimestampTz(((Const*)lthird(node->args))->constvalue);
+            }
+            deparseDateBin(lsecond(node->args), stride, origin, context);
             return;
         }
         case CF_DATE_PART: {
@@ -6397,6 +6474,41 @@ agg_needs_or_null(Aggref* node, deparse_expr_cxt* context) {
 }
 
 /*
+ * Deparse TimescaleDB first(value, time) and last(value, time) as argMin and
+ * argMax. They skip rows with a NULL value, where TimescaleDB returns the
+ * NULL, so wrap the value in a tuple. Without rows with a time they return a
+ * default value rather than NULL, and older ClickHouse versions reject OrNull
+ * on a tuple, so count the times.
+ */
+static void
+deparseFirstLast(Aggref* node, const char* func, deparse_expr_cxt* context) {
+    StringInfo buf   = context->buf;
+    Expr* value      = ((TargetEntry*)linitial(node->args))->expr;
+    Expr* time       = ((TargetEntry*)lsecond(node->args))->expr;
+    const char* cond = node->aggfilter ? "If" : "";
+
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 0) {
+            appendStringInfo(buf, "if(count%s(", cond);
+        } else {
+            appendStringInfo(buf, " > 0, %s%s(tuple(", func, cond);
+            deparseExpr(value, context);
+            appendStringInfoString(buf, "), ");
+        }
+        deparseExpr(time, context);
+        if (node->aggfilter) {
+            appendStringInfoString(buf, ", ((");
+            context->truth_ctx = true; /* FILTER only qualifies rows */
+            deparseExpr((Expr*)node->aggfilter, context);
+            context->truth_ctx = false;
+            appendStringInfoString(buf, ") > 0)");
+        }
+        appendStringInfoChar(buf, ')');
+    }
+    appendStringInfoString(buf, ".1, NULL)");
+}
+
+/*
  * Deparse an Aggref node.
  */
 static void
@@ -6435,6 +6547,15 @@ deparseAggref(Aggref* node, deparse_expr_cxt* context) {
     /* 'If' part */
     if (context->func && context->func->cf_type == CF_SIGN_COUNT && !node->aggstar) {
         sign_count_filter = true;
+    }
+
+    if (context->func &&
+        (context->func->cf_type == CF_FIRST || context->func->cf_type == CF_LAST)) {
+        deparseFirstLast(
+            node, context->func->cf_type == CF_FIRST ? "argMin" : "argMax", context
+        );
+        context->func = cdef;
+        return;
     }
 
     bool merge   = aggref_on_aggregate_function(node, context);

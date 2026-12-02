@@ -46,6 +46,8 @@ jobs:
         with: { submodules: recursive }
       - name: Start ClickHouse
         run: sudo .github/ubuntu/clickhouse.sh
+      - name: Install TimescaleDB
+        run: .github/ubuntu/timescaledb.sh
       - name: Build
         run: make
       - name: Install
