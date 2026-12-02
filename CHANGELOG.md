@@ -29,6 +29,12 @@ All notable changes to this project will be documented in this file. It uses the
     for the PR ([#470])!
 *   Added support for ClickHouse [DataLakeCatalog] databases to
     `IMPORT FOREIGN SCHEMA`, including Iceberg REST catalogs ([#408]).
+*   Added a "local" driver for querying data without a ClickHouse server. It
+    runs each query in a new `clickhouse local` process and can open a
+    [DataLakeCatalog], such as an Iceberg REST catalog. `INSERT` and
+    `COPY FROM` send all rows in a statement to one process. Set
+    `pg_clickhouse.clickhouse_path` to use this driver. Queries require
+    `pg_execute_server_program` privileges.
 
 ### 🐞 Bug Fixes
 

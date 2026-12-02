@@ -114,6 +114,8 @@ clickhouse_connect(ForeignServer* server, UserMapping* user) {
 
     if (details.driver == CH_DRIVER_HTTP) {
         return chfdw_http_connect(&details);
+    } else if (details.driver == CH_DRIVER_LOCAL) {
+        return chfdw_local_connect(&details, server, user);
     }
     return chfdw_binary_connect(&details);
 }

@@ -92,10 +92,36 @@ typedef struct {
     void* conn;
 } ch_connection;
 
+struct pgch_writer;
+
+/* Send buffered rows as one Native block */
+typedef void (*native_flush_method)(void* ud, struct pgch_writer* writer);
+
+/* Use DESCRIBE to get column types for drivers without an INSERT sample block */
+extern void*
+chfdw_native_prepare_insert(
+    simple_query_method describe,
+    void* conn,
+    ResultRelInfo* rri,
+    List* target_attrs,
+    const ch_query* query,
+    const char* table_name,
+    native_flush_method flush,
+    void* ud
+);
+extern void
+chfdw_native_insert_tuple(void* state, TupleTableSlot* slot);
+
 ch_connection
 chfdw_http_connect(ch_connection_details* details);
 ch_connection
 chfdw_binary_connect(ch_connection_details* details);
+ch_connection
+chfdw_local_connect(
+    ch_connection_details* details,
+    ForeignServer* server,
+    UserMapping* user
+);
 /*
  * Return the ClickHouse server version for the connection bound to the given
  * user mapping, connecting if necessary. Safe to call during planning.
@@ -273,6 +299,10 @@ bool
 chfdw_pushdown_regex_ok(void);
 extern bool
 chfdw_vector_planner_warnings(void);
+const char*
+chfdw_clickhouse_path(void);
+bool
+chfdw_is_setting_name(const char* name);
 
 extern void
 chfdw_extract_options(
