@@ -51,6 +51,9 @@ All notable changes to this project will be documented in this file. It uses the
     For `EXISTS` and `NOT EXISTS`, pg_clickhouse now puts conditions such as
     `lines.num <> orders.id` in the join's `ON` clause. Postgres runs these
     joins locally with ClickHouse versions before 26.3 ([#347]).
+*   Fixed `EXISTS` subqueries that returned too few rows when a correlated
+    condition cannot run in ClickHouse. Postgres now runs these joins locally
+    ([#493]).
 
 ### 🚀 Distribution
 
@@ -79,6 +82,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#478 Validate port, driver, and compression server options"
   [#347]: https://github.com/ClickHouse/pg_clickhouse/pull/347
     "ClickHouse/pg_clickhouse#347 Fix pushdown of EXISTS and NOT EXISTS"
+  [#493]: https://github.com/ClickHouse/pg_clickhouse/pull/493
+    "ClickHouse/pg_clickhouse#493 Keep semi joins with unshippable inner conditions in Postgres"
 
 ## [v0.11.1] — 2026-11-09
 

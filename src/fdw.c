@@ -2613,6 +2613,21 @@ foreign_join_ok(
     case JOIN_SEMI:
     case JOIN_ANTI:
 
+        /*
+         * In SQL, a semi join exposes no inner columns outside its join
+         * condition. ClickHouse still returns one matching inner row, not
+         * necessarily one that satisfies the condition. An unshippable
+         * condition on the inner relation would therefore be filtered
+         * against the wrong row locally. Keep such joins in Postgres.
+         */
+        foreach (lc, fpinfo->local_conds) {
+            RestrictInfo* rinfo = lfirst_node(RestrictInfo, lc);
+
+            if (bms_overlap(rinfo->clause_relids, innerrel->relids)) {
+                return false;
+            }
+        }
+
         fpinfo->joinclauses = list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
         fpinfo->remote_conds =
             list_concat(fpinfo->remote_conds, fpinfo_o->remote_conds);

@@ -72,6 +72,35 @@ SELECT id FROM where_sub.orders
  WHERE NOT EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
  ORDER BY id;
 
+-- A correlated condition that ClickHouse cannot run must not be left as a local
+-- filter above a pushed-down semi-join: ClickHouse returns one matching line per
+-- order, not necessarily one that satisfies the condition. Order 3 has its
+-- failing line first and order 4 has it last, so testing only the first or only
+-- the last line returns the wrong ids. Postgres runs these joins locally on
+-- every ClickHouse version.
+CREATE FUNCTION where_sub.ne(a int, b int) RETURNS bool
+    LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN a <> b; END $$;
+
+CALL clickhouse_perform('where_sub_admin', $$
+    INSERT INTO where_sub_test.orders VALUES
+        (3, '2025-07-07', 'c'), (4, '2025-07-08', 'd')
+$$);
+CALL clickhouse_perform('where_sub_admin', $$
+    INSERT INTO where_sub_test.lines VALUES
+        (3, 3, '2025-07-01', '2025-07-02'),
+        (3, 8, '2025-07-01', '2025-07-02'),
+        (4, 1, '2025-07-01', '2025-07-02'),
+        (4, 4, '2025-07-01', '2025-07-02')
+$$);
+
+SELECT id FROM where_sub.orders
+ WHERE EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND where_sub.ne(num, id))
+ ORDER BY id;
+
+SELECT id FROM where_sub.orders
+ WHERE NOT EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND where_sub.ne(num, id))
+ ORDER BY id;
+
 CALL clickhouse_perform('where_sub_admin', 'DROP DATABASE where_sub_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER where_sub_loopback;
 DROP SERVER where_sub_loopback CASCADE;
