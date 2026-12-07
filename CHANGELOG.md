@@ -55,6 +55,7 @@ All notable changes to this project will be documented in this file. It uses the
     ClickHouse. When Postgres rewrites `LEFT JOIN ... IS NULL` as an anti
     join, pg_clickhouse keeps `WHERE` filters after the join so matching
     rows do not appear unmatched ([#494]).
+*   Fixed a potential symbol conflict with postgres_fdw ([#489]).
 
 ### 🚀 Distribution
 
@@ -85,6 +86,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#347 Fix pushdown of EXISTS and NOT EXISTS"
   [#494]: https://github.com/ClickHouse/pg_clickhouse/pull/494
     "ClickHouse/pg_clickhouse#494 Split SEMI and ANTI join pushdown"
+  [#489]: https://github.com/ClickHouse/pg_clickhouse/pull/489
+    "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
 
 ## [v0.11.1] — 2026-11-09
 
