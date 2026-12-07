@@ -2313,28 +2313,6 @@ extract_join_equals(List* conds, List** to) {
     return res;
 }
 
-/*
- * ClickHouse LEFT SEMI JOIN exposes one arbitrary match to WHERE. LEFT ANTI
- * JOIN exposes none. Put inner conditions in ON even when Postgres marks
- * them is_pushed_down.
- */
-static List*
-extract_inner_conds(List* conds, Relids innerrelids, List** to) {
-    ListCell* lc;
-    List* res = NIL;
-
-    foreach (lc, conds) {
-        RestrictInfo* rinfo = lfirst_node(RestrictInfo, lc);
-
-        if (bms_overlap(rinfo->clause_relids, innerrelids)) {
-            *to = lappend(*to, rinfo);
-        } else {
-            res = lappend(res, rinfo);
-        }
-    }
-    return res;
-}
-
 static bool
 semi_join_needs_nonequi_on(
     List* joinclauses,
@@ -2611,14 +2589,23 @@ foreign_join_ok(
         break;
 
     case JOIN_SEMI:
-    case JOIN_ANTI:
 
+        /*
+         * Apply match conditions in ON. ClickHouse LEFT SEMI JOIN picks one
+         * match, so filtering afterward can miss another that qualifies.
+         */
+        if (fpinfo->local_conds) {
+            return false;
+        }
+        fpinfo->joinclauses  = list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
+        fpinfo->joinclauses  = list_concat(fpinfo->joinclauses, fpinfo->remote_conds);
+        fpinfo->remote_conds = list_copy(fpinfo_o->remote_conds);
+        break;
+
+    case JOIN_ANTI:
         fpinfo->joinclauses = list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
         fpinfo->remote_conds =
             list_concat(fpinfo->remote_conds, fpinfo_o->remote_conds);
-        fpinfo->remote_conds = extract_inner_conds(
-            fpinfo->remote_conds, innerrel->relids, &fpinfo->joinclauses
-        );
 
         /*
          * Subquery-wrapping a join-typed input would require its

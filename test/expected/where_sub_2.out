@@ -116,6 +116,87 @@ SELECT id FROM where_sub.orders
   2
 (1 row)
 
+-- In ClickHouse sort order, the qualifying line is last for order 1 and first
+-- for order 4. Taking only the first or last line per order would miss a match.
+CALL clickhouse_perform('where_sub_admin', $$
+    INSERT INTO where_sub_test.orders VALUES
+        (3, '2025-07-07', 'c'), (4, '2025-07-08', 'd')
+$$);
+CALL clickhouse_perform('where_sub_admin', $$
+    INSERT INTO where_sub_test.lines VALUES
+        (4, 1, '2025-07-01', '2025-07-02'),
+        (4, 4, '2025-07-01', '2025-07-02')
+$$);
+-- Mark where_sub.ne IMMUTABLE so Postgres can plan a semi join. ClickHouse
+-- cannot run this function, so Postgres must test it while matching lines.
+CREATE FUNCTION where_sub.ne(a int, b int) RETURNS bool LANGUAGE plpgsql IMMUTABLE
+    AS $$ BEGIN RETURN a <> b; END $$;
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM where_sub.orders
+ WHERE EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND where_sub.ne(num, id))
+ ORDER BY id;
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
+ Sort
+   Output: orders.id
+   Sort Key: orders.id
+   ->  Hash Semi Join
+         Output: orders.id
+         Hash Cond: (orders.id = lines.order_id)
+         Join Filter: where_sub.ne(lines.num, orders.id)
+         ->  Foreign Scan on where_sub.orders
+               Output: orders.id, orders.date, orders.class
+               Remote SQL: SELECT id FROM where_sub_test.orders ORDER BY id ASC NULLS LAST
+         ->  Hash
+               Output: lines.order_id, lines.num
+               ->  Foreign Scan on where_sub.lines
+                     Output: lines.order_id, lines.num
+                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines ORDER BY order_id ASC NULLS LAST
+(15 rows)
+
+SELECT id FROM where_sub.orders
+ WHERE EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND where_sub.ne(num, id))
+ ORDER BY id;
+ id 
+----
+  1
+  4
+(2 rows)
+
+SELECT id FROM where_sub.orders
+ WHERE NOT EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND where_sub.ne(num, id))
+ ORDER BY id;
+ id 
+----
+  2
+  3
+(2 rows)
+
+DROP FUNCTION where_sub.ne;
+-- Expect only order 3, which has no lines. Moving COALESCE into ON would
+-- reject every line and make all orders look unmatched.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM where_sub.orders
+  LEFT JOIN where_sub.lines ON order_id = id
+ WHERE order_id IS NULL AND coalesce(num, 0) = 0
+ ORDER BY id;
+                                                                                          QUERY PLAN                                                                                           
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan
+   Output: orders.id
+   Relations: (orders) LEFT ANTI JOIN (lines)
+   Remote SQL: SELECT r1.id FROM  where_sub_test.orders r1 LEFT ANTI JOIN where_sub_test.lines r2 ON (((r2.order_id = r1.id))) WHERE ((COALESCE(r2.num, 0) = 0)) ORDER BY r1.id ASC NULLS LAST
+(4 rows)
+
+SELECT id FROM where_sub.orders
+  LEFT JOIN where_sub.lines ON order_id = id
+ WHERE order_id IS NULL AND coalesce(num, 0) = 0
+ ORDER BY id;
+ id 
+----
+  3
+(1 row)
+
 CALL clickhouse_perform('where_sub_admin', 'DROP DATABASE where_sub_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER where_sub_loopback;
 DROP SERVER where_sub_loopback CASCADE;
