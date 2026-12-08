@@ -13,6 +13,7 @@
 typedef enum {
     CH_DRIVER_BINARY = 0, /* native protocol (default) */
     CH_DRIVER_HTTP,
+    CH_DRIVER_LOCAL,
 } ch_driver;
 
 /* TLS mode for the "secure" FDW option (auto=heuristic, on=force, off=never) */

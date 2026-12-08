@@ -48,17 +48,22 @@ static bool initialized = false;
  */
 #define INSERT_FLUSH_BYTES (64 * 1024 * 1024)
 
-/* Rows buffered for one Native INSERT over HTTP. */
 typedef struct {
-    char* sql;               /* INSERT statement, for error reporting */
-    char* sql_begin;         /* sql plus the FORMAT clause the body follows */
-    const kv_list* settings; /* ClickHouse settings to send with the INSERT */
     pgch_writer* writer;
     AttrNumber* attnums; /* slot attribute feeding each column */
     Oid* atttypids;
     size_t ncols;
+    native_flush_method flush;
+    void* ud;
+} ch_native_insert_state;
+
+/* Send a separate HTTP INSERT for each Native block */
+typedef struct {
+    char* sql;               /* INSERT statement, for error reporting */
+    char* sql_begin;         /* sql plus the FORMAT clause the body follows */
+    const kv_list* settings; /* ClickHouse settings to send with the INSERT */
     ch_http_connection_t* conn;
-} ch_http_insert_state;
+} ch_http_insert;
 
 static void
 http_disconnect(void* conn);
@@ -71,8 +76,6 @@ http_native_read_error(ch_cursor* cursor);
 static void*
 http_prepare_insert(void*, ResultRelInfo*, List*, const ch_query*, char*);
 static void
-http_insert_tuple(void*, TupleTableSlot*);
-static void
 report_http_stream_query_failure(void* conn, const ch_query* query, HttpStream* stream);
 static ch_server_version
 http_server_version(void* conn);
@@ -82,7 +85,7 @@ static libclickhouse_methods http_methods = {
     .simple_query        = http_native_cursor,
     .fetch_row           = chfdw_cursor_fetch_row,
     .prepare_insert      = http_prepare_insert,
-    .insert_tuple        = http_insert_tuple,
+    .insert_tuple        = chfdw_native_insert_tuple,
     .streaming_query     = http_native_cursor,
     .streaming_fetch_row = chfdw_cursor_fetch_row,
     .server_version      = http_server_version,
@@ -503,20 +506,17 @@ chfdw_datum_to_ch_literal(Datum value, Oid type) {
 
 /* Serialize buffered rows as a Native block and POST them. */
 static void
-http_flush_insert(ch_http_insert_state* state) {
-    pgch_buf body = {};
+http_flush_insert(void* ud, pgch_writer* writer) {
+    ch_http_insert* ins = ud;
+    pgch_buf body       = {};
 
-    if (pgch_writer_rows(state->writer) == 0) {
-        return;
-    }
-
-    pgch_buf_append(&body, state->sql_begin, strlen(state->sql_begin));
+    pgch_buf_append(&body, ins->sql_begin, strlen(ins->sql_begin));
     /* NULL opts: no block info or custom serialization, matching the reader. */
-    pgch_writer_flush(state->writer, &body, NULL);
+    pgch_writer_flush(writer, &body, NULL);
 
-    ch_query query = new_body_query(state->sql, state->settings, body.data, body.len);
+    ch_query query = new_body_query(ins->sql, ins->settings, body.data, body.len);
 
-    http_simple_insert(state->conn, &query);
+    http_simple_insert(ins->conn, &query);
     pgch_buf_reset(&body);
 }
 
@@ -528,12 +528,41 @@ http_prepare_insert(
     const ch_query* query,
     char* table_name
 ) {
-    ch_http_insert_state* state = palloc0(sizeof(ch_http_insert_state));
-    Relation rel                = rri->ri_RelationDesc;
-    TupleDesc tupdesc           = RelationGetDescr(rel);
-    Oid relid                   = RelationGetRelid(rel);
-    size_t ncols                = list_length(target_attrs);
-    pgch_col* cols              = palloc0(ncols * sizeof(pgch_col));
+    ch_http_insert* ins = palloc0(sizeof(ch_http_insert));
+
+    ins->sql       = pstrdup(query->sql);
+    ins->settings  = query->settings;
+    ins->sql_begin = psprintf("%s FORMAT Native\n", query->sql);
+    ins->conn      = conn;
+    return chfdw_native_prepare_insert(
+        http_native_cursor,
+        conn,
+        rri,
+        target_attrs,
+        query,
+        table_name,
+        http_flush_insert,
+        ins
+    );
+}
+
+void*
+chfdw_native_prepare_insert(
+    simple_query_method describe,
+    void* conn,
+    ResultRelInfo* rri,
+    List* target_attrs,
+    const ch_query* query,
+    const char* table_name,
+    native_flush_method flush,
+    void* ud
+) {
+    ch_native_insert_state* state = palloc0(sizeof(ch_native_insert_state));
+    Relation rel                  = rri->ri_RelationDesc;
+    TupleDesc tupdesc             = RelationGetDescr(rel);
+    Oid relid                     = RelationGetRelid(rel);
+    size_t ncols                  = list_length(target_attrs);
+    pgch_col* cols                = palloc0(ncols * sizeof(pgch_col));
     StringInfoData collist;
     ListCell* lc;
     size_t i = 0;
@@ -558,8 +587,8 @@ http_prepare_insert(
         i++;
     }
 
-    /* HTTP has no INSERT sample block; fetch destination types explicitly. */
-    ch_query describe = new_query_with_settings(
+    /* Look up column types when ClickHouse sends no INSERT sample block */
+    ch_query describe_query = new_query_with_settings(
         psprintf("DESCRIBE (SELECT %s FROM %s)", collist.data, table_name),
         0,
         NULL,
@@ -568,7 +597,7 @@ http_prepare_insert(
         query->settings,
         query->encoding_check
     );
-    ChFdwScanRowContext ctx = { .cursor = http_native_cursor(conn, &describe) };
+    ChFdwScanRowContext ctx = { .cursor = describe(conn, &describe_query) };
     Datum* values;
 
     for (size_t j = 0; j < ctx.cursor->columns_count; j++) {
@@ -596,18 +625,16 @@ http_prepare_insert(
     }
     MemoryContextDelete(ctx.cursor->memcxt);
 
-    state->writer    = pgch_writer_new(CurrentMemoryContext, cols, ncols);
-    state->sql       = pstrdup(query->sql);
-    state->settings  = query->settings;
-    state->sql_begin = psprintf("%s FORMAT Native\n", query->sql);
-    state->conn      = conn;
+    state->writer = pgch_writer_new(CurrentMemoryContext, cols, ncols);
+    state->flush  = flush;
+    state->ud     = ud;
 
     return state;
 }
 
-static void
-http_insert_tuple(void* istate, TupleTableSlot* slot) {
-    ch_http_insert_state* state = istate;
+void
+chfdw_native_insert_tuple(void* istate, TupleTableSlot* slot) {
+    ch_native_insert_state* state = istate;
 
     if (slot != NULL) {
         for (size_t i = 0; i < state->ncols; i++) {
@@ -635,7 +662,9 @@ http_insert_tuple(void* istate, TupleTableSlot* slot) {
             return;
         }
     }
-    http_flush_insert(state);
+    if (pgch_writer_rows(state->writer) > 0) {
+        state->flush(state->ud, state->writer);
+    }
 }
 
 /*** BINARY PROTOCOL ***/
