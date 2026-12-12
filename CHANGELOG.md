@@ -65,6 +65,9 @@ All notable changes to this project will be documented in this file. It uses the
     ([#612]).
 *   Fixed a crash of the backend when planning a `regr_*()` aggregate in a
     subquery of a query on a foreign table ([#566]).
+*   Fixed a crash of the backend on Postgres 14, 15, and 16 when an error
+    followed the parsing of a `port` option, such as a failed connection to a
+    server with that option ([#509]).
 *   Fixed a potential symbol conflict with postgres_fdw ([#489]).
 
 ### 🚀 Distribution
@@ -100,6 +103,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#612 Update pg-clickhouse-c for the fixes of nested containers"
   [#566]: https://github.com/ClickHouse/pg_clickhouse/pull/566
     "ClickHouse/pg_clickhouse#566 Fix a crash with regr_*() aggregates in a subquery"
+  [#509]: https://github.com/ClickHouse/pg_clickhouse/pull/509
+    "ClickHouse/pg_clickhouse#509 Restore PostgreSQL error handling after parsing a port"
   [#489]: https://github.com/ClickHouse/pg_clickhouse/pull/489
     "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
 

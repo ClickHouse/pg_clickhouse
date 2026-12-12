@@ -7,6 +7,8 @@ development of pg_clickhouse.
 *   `bear.yml`: [Bear Configuration](#bear-configuration)
 *   `choci`: [Run Docker ClickHouse Server](#run-docker-clickhouse-server)
 *   `configs`: Configuration files for `choci` and `runch`
+*   `pg_try_exit.query`: `clang-query` lint run by pre-commit, flags `return`,
+    `break`, or `continue` leaving a `PG_TRY` body
 *   `README.md`: This file
 *   `runch`: [Run Local ClickHouse Server](#run-local-clickhouse-server)
 *   [`tpch`]: [TPC-H Benchmark Scripts](./tpch/README.md)

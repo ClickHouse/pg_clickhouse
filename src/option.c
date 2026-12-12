@@ -244,9 +244,11 @@ parse_port(DefElem* def) {
     }
     return port;
 #else
+    int32 port;
+
     PG_TRY();
     {
-        int32 port = pg_strtoint32(defGetString(def));
+        port = pg_strtoint32(defGetString(def));
         if (port < 1 || port > 65535) {
             ereport(
                 ERROR,
@@ -254,7 +256,6 @@ parse_port(DefElem* def) {
                 errmsg("%s must be an integer between 1 and 65535", def->defname)
             );
         }
-        return port;
     }
     PG_CATCH();
     {
@@ -266,6 +267,8 @@ parse_port(DefElem* def) {
         );
     }
     PG_END_TRY();
+
+    return port;
 #endif
 }
 

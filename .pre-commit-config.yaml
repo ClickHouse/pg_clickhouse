@@ -37,8 +37,13 @@ repos:
       - id: clang-tidy
         name: clang-tidy static analysis
         language: system
-        entry: sh -c 'if [ -f compile_commands.json ]; then run-clang-tidy -p . "$@"; else echo "No compile_commands.json; skipping"; fi'
+        entry: sh -c 'if [ -f compile_commands.json ]; then run-clang-tidy -p . "$@"; else echo "No compile_commands.json; skipping"; fi' --
         types: [c]
+      - id: pg-try-exit
+        name: no exit from PG_TRY body
+        language: system
+        entry: sh -c 'if [ -f compile_commands.json ]; then out=$(clang-query -p . --extra-arg=-Wno-unknown-warning-option -f dev/pg_try_exit.query "$@" 2>&1); rc=$?; printf "%s\n" "$out"; [ $rc -eq 0 ] && ! printf "%s\n" "$out" | grep -qE "binds here|error:"; else echo "No compile_commands.json; skipping"; fi' --
+        files: \.c$
       - id: type-table
         name: data type table is current
         language: system

@@ -230,4 +230,13 @@ CREATE SERVER http_port_bad FOREIGN DATA WRAPPER clickhouse_fdw
 CREATE SERVER http_port_bad FOREIGN DATA WRAPPER clickhouse_fdw
     OPTIONS(dbname 'engine_args_test', driver 'http', port '65536');
 
+/* An error after a valid port must be reported as it is. */
+CREATE SERVER http_port_bad FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'engine_args_test', port '8123', driver 'bogus');
+CREATE SERVER binary_port_closed FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(host '127.0.0.1', port '1', driver 'binary');
+CREATE USER MAPPING FOR PUBLIC SERVER binary_port_closed;
+SELECT clickhouse_server_version('binary_port_closed');
+DROP SERVER binary_port_closed CASCADE;
+
 DROP SERVER engine_args_svr CASCADE;
