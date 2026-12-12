@@ -56,12 +56,21 @@ All notable changes to this project will be documented in this file. It uses the
     join, pg_clickhouse keeps `WHERE` filters after the join so matching
     rows do not appear unmatched ([#494]).
 *   Fixed a potential symbol conflict with postgres_fdw ([#489]).
+*   Fixed the pushdown of `concat_ws()`, which returned NULL when any value
+    was NULL instead of skipping NULL values as Postgres does. It now pushes
+    down as `concatWithSeparatorIgnoreNulls()` to ClickHouse 26.12 and later
+    when the separator is a constant, and otherwise as a `concat()` expression
+    that filters out the NULLs. A non-constant separator, which ClickHouse
+    rejected, and a `VARIADIC ARRAY[...]` argument, which returned wrong
+    results, now also push down correctly ([#445]).
 
 ### 🚀 Distribution
 
 *   Updated the Postgres 19 OCI image to 19.0.
 
   [v0.11.2]: https://github.com/ClickHouse/pg_clickhouse/compare/v0.11.1...v0.11.2
+  [#445]: https://github.com/ClickHouse/pg_clickhouse/pull/445
+    "ClickHouse/pg_clickhouse#445 Skip NULL values in pushed-down concat_ws()"
   [DataLakeCatalog]: https://clickhouse.com/docs/engines/database-engines/datalakecatalog
     "ClickHouse Docs: DataLakeCatalog"
   [#408]: https://github.com/ClickHouse/pg_clickhouse/pull/408
