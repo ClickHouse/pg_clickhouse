@@ -341,6 +341,66 @@ Some details to keep in mind:
 > To create objects with different names or all lowercase (and therefore
 > case-insensitive) names, use [CREATE FOREIGN TABLE](#create-foreign-table).
 
+#### Data Lake Catalogs
+
+ClickHouse 25.3 and later can connect to an Iceberg REST catalog through a
+[DataLakeCatalog] database. A catalog lists namespaces and tables and locates
+their metadata and data files. ClickHouse reads those files.
+
+To try an import, [build and install pg_clickhouse](../README.md#compile-from-source)
+for a local PostgreSQL instance. With Docker running, run these commands from
+repo root to start ClickHouse 26.3 with a sample catalog and create a catalog
+database:
+
+```sh
+./dev/choci start 26.3
+docker exec -i choci clickhouse client --multiquery <<'SQL'
+SET allow_experimental_database_iceberg = 1;
+CREATE DATABASE lake
+ENGINE = DataLakeCatalog('http://127.0.0.1:8181/v1')
+SETTINGS catalog_type = 'rest', warehouse = 'lake', vended_credentials = 0;
+SQL
+```
+
+Connect to an empty database on local PostgreSQL as a superuser and run:
+
+```sql
+CREATE EXTENSION pg_clickhouse;
+CREATE SERVER lake_srv FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS (driver 'binary', host '127.0.0.1', dbname 'lake');
+CREATE USER MAPPING FOR CURRENT_USER SERVER lake_srv OPTIONS (user 'default');
+CREATE SCHEMA lake;
+IMPORT FOREIGN SCHEMA lake LIMIT TO ("analytics.events") FROM SERVER lake_srv INTO lake;
+```
+
+Catalog table names include their namespace, such as `analytics.events`.
+Double-quote them in queries, like so:
+
+```sql
+SELECT count(*) FROM lake."analytics.events";
+```
+
+Expect a count of `3`. Run `./dev/choci stop` to remove the sample warehouse
+and stop both containers. To connect to an existing catalog, configure its
+endpoint, warehouse, and storage access as described in [DataLakeCatalog].
+
+Nested namespaces add more dots, as in `analytics.sub.deep`. `IMPORT` keeps
+this full name as both foreign table name and `table_name` option. Use double
+quotes in queries and in `LIMIT TO` and `EXCEPT` lists.
+
+PostgreSQL emits a notice when shortening table or column names longer than 63
+bytes. `LIMIT TO` and `EXCEPT` match names after truncation. `IMPORT` creates
+only one foreign table for names with identical first 63 bytes. To import each
+of those tables, use [CREATE FOREIGN TABLE](#create-foreign-table) with a
+distinct PostgreSQL name and full catalog name in its `table_name` option.
+
+ClickHouse 25.7 through 26.7 write errors from listing catalog tables to
+server logs but let queries succeed. If catalog settings are wrong, `IMPORT`
+can create no tables without reporting an error. Check ClickHouse server logs
+for errors. If ClickHouse cannot read a selected table's metadata, `IMPORT`
+fails and reports that error. Use `EXCEPT` to skip tables whose metadata
+cannot be read.
+
 ### CREATE FOREIGN TABLE
 
 Use [CREATE FOREIGN TABLE] to create a foreign table that can query data from
@@ -1043,9 +1103,6 @@ $$;
 Some settings will be ignored in cases where they would interfere with the
 operation of pg_clickhouse itself. These include:
 
-*   `date_time_output_format`: the http driver requires it to be "iso"
-*   `format_tsv_null_representation`: the http driver requires the default
-*   `output_format_tsv_crlf_end_of_line` the http driver requires the default
 *   `session_timezone`: pg_clickhouse sets it to PostgreSQL's [TimeZone] on
     ClickHouse 23.6 and later
 
@@ -1799,8 +1856,15 @@ equivalents as follows:
 *   `mod` (int2/int4/int8/numeric): [modulo]
 *   `pow` & `power` (float8, not numeric): [pow]
 *   `round`: [round]
+*   `floor`: [floor]
+*   `ceil` & `ceiling`: [ceil]
+*   `trunc`: [trunc]
+*   `sign(numeric)`: [sign]
+*   `sign(float8)`: Compare the input with zero and return a `Float64`.
+    This gives `0` for `NaN`. ClickHouse [sign] returns `1` for `NaN`.
 *   `sin`, `cos`, `tan`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `asinh`,
-    `degrees`, `radians`, `pi`: [ClickHouse math functions] of the same name.
+    `erf`, `erfc`, `cbrt`, `degrees`, `radians`, `pi`: [ClickHouse math
+    functions] of the same name.
     `asin`, `acos`, `atanh`, `acosh` are not pushed down: PG raises on
     out-of-range input where CH returns `NaN`.
 *   `date_part`: passes PostgreSQL's [TimeZone] to ClickHouse for `timestamp`
@@ -1867,11 +1931,15 @@ equivalents as follows:
 *   `upper(text)`: [upperUTF8]
 *   `substring(text, ...)` & `substr(text, ...)`: [substringUTF8]
 *   `substring(bytea, ...)` & `substr(bytea, ...)`: [substring]
-*   `length(text)`: [lengthUTF8]
+*   `length(text)`, `char_length(text)` & `character_length(text)`:
+    [lengthUTF8]
+*   `replace`: [replaceAll], ClickHouse 24.10 and later
 *   `length(bytea)` & `octet_length`: [length]
 *   `reverse(text)`: [reverseUTF8]
 *   `reverse(bytea)`: [reverse]
-*   `strpos`: [positionUTF8]
+*   `strpos` & `position(text)`: [positionUTF8]
+*   `position(bytea)`: [position]
+*   `left` & `right`: [leftUTF8] & [rightUTF8]
 *   `regexp_like`: [match]
 *   `regexp_match`: [extractGroups] if the regular expression contains
     parenthesized subexpressions; otherwise [extractAll] sliced with
@@ -1881,6 +1949,10 @@ equivalents as follows:
 *   `md5`: [MD5]
 *   `sha224`, `sha256`, `sha384`, and `sha512`: Corresponding ClickHouse [SHA
     functions]
+*   `crc32`: [CRC32]
+*   `to_hex`: Use [hex], convert to lowercase with [lower], and remove
+    leading zeros with [replaceRegexpOne].
+*   `to_bin`: Use [bin] and remove leading zeros with [replaceRegexpOne].
 *   `encode(bytea, fmt)` when `fmt` is a string constant (case-insensitive):
     *   `encode(bytea, 'hex')`: [hex] wrapped in [lower], since PostgreSQL
         emits lowercase hex.
@@ -1928,10 +2000,16 @@ equivalents as follows:
 *   `!~*` (case insensitive regexp not match): [match]
 *   `->>` (JSON/JSONB extract element as text): [sub-column syntax]
 *   `->` (JSON/JSONB extract): [toJSONString] + [sub-column syntax]
+*   `#>>` (JSON/JSONB extract path as text): [sub-column syntax]. Pushdown
+    requires a constant `text[]` path with no `NULL` or numeric (array index)
+    elements.
+*   `#>` (JSON/JSONB extract path): [toJSONString] + [sub-column syntax].
+    Same path requirements as `#>>`.
 *   `jsonb` subscripts (`data['a']['b']`): [toJSONString] + [sub-column
     syntax]. Pushdown requires a column with constant, non-NULL text
     subscripts. Integer, numeric text, and non-constant subscripts evaluate
     locally.
+*   `-` (date subtraction): [dateDiff]
 *   `/` (integer division): [intDiv]
 *   `^` (exponent): [pow]
 *   `|/` (square root): [sqrt]
@@ -2427,6 +2505,8 @@ Copyright (c) 2025-2026, ClickHouse.
     "PostgreSQL Docs: DROP USER MAPPING"
   [IMPORT FOREIGN SCHEMA]: https://www.postgresql.org/docs/current/sql-importforeignschema.html
     "PostgreSQL Docs: IMPORT FOREIGN SCHEMA"
+  [DataLakeCatalog]: https://clickhouse.com/docs/engines/database-engines/datalakecatalog
+    "ClickHouse Docs: DataLakeCatalog"
   [CREATE FOREIGN TABLE]: https://www.postgresql.org/docs/current/sql-createforeigntable.html
     "PostgreSQL Docs: CREATE FOREIGN TABLE"
   [table engine]: https://clickhouse.com/docs/engines/table-engines
@@ -2552,6 +2632,14 @@ Copyright (c) 2025-2026, ClickHouse.
     "ClickHouse Docs: pow"
   [round]: https://clickhouse.com/docs/sql-reference/functions/rounding-functions#round
     "ClickHouse Docs: round"
+  [floor]: https://clickhouse.com/docs/sql-reference/functions/rounding-functions#floor
+    "ClickHouse Docs: floor"
+  [ceil]: https://clickhouse.com/docs/sql-reference/functions/rounding-functions#ceil
+    "ClickHouse Docs: ceil"
+  [trunc]: https://clickhouse.com/docs/sql-reference/functions/rounding-functions#truncate
+    "ClickHouse Docs: trunc"
+  [sign]: https://clickhouse.com/docs/sql-reference/functions/math-functions#sign
+    "ClickHouse Docs: sign"
   [ClickHouse math functions]: https://clickhouse.com/docs/sql-reference/functions/math-functions
     "ClickHouse Docs: ClickHouse math functions"
   [toDayOfMonth]: https://clickhouse.com/docs/sql-reference/functions/date-time-functions#toDayOfMonth
@@ -2661,6 +2749,12 @@ Copyright (c) 2025-2026, ClickHouse.
     "ClickHouse Docs: reverse"
   [positionUTF8]: https://clickhouse.com/docs/sql-reference/functions/string-search-functions#positionutf8
     "ClickHouse Docs: positionUTF8"
+  [position]: https://clickhouse.com/docs/sql-reference/functions/string-search-functions#position
+    "ClickHouse Docs: position"
+  [leftUTF8]: https://clickhouse.com/docs/sql-reference/functions/string-functions#leftUTF8
+    "ClickHouse Docs: leftUTF8"
+  [rightUTF8]: https://clickhouse.com/docs/sql-reference/functions/string-functions#rightUTF8
+    "ClickHouse Docs: rightUTF8"
   [match]: https://clickhouse.com/docs/sql-reference/functions/string-search-functions#match
     "ClickHouse Docs: match"
   [extractGroups]: https://clickhouse.com/docs/sql-reference/functions/string-search-functions#extractGroups
@@ -2677,12 +2771,18 @@ Copyright (c) 2025-2026, ClickHouse.
     "ClickHouse Docs: SHA functions"
   [hex]: https://clickhouse.com/docs/sql-reference/functions/encoding-functions#hex
     "ClickHouse Docs: hex"
+  [bin]: https://clickhouse.com/docs/sql-reference/functions/encoding-functions#bin
+    "ClickHouse Docs: bin"
+  [CRC32]: https://clickhouse.com/docs/sql-reference/functions/string-functions#CRC32
+    "ClickHouse Docs: CRC32"
   [lower]: https://clickhouse.com/docs/sql-reference/functions/string-functions#lower
     "ClickHouse Docs: lower"
   [base64Encode]: https://clickhouse.com/docs/sql-reference/functions/encoding-functions#base64encode
     "ClickHouse Docs: base64Encode"
   [replaceRegexpAll]: https://clickhouse.com/docs/sql-reference/functions/string-replace-functions#replaceRegexpAll
     "ClickHouse Docs: replaceRegexpAll"
+  [replaceAll]: https://clickhouse.com/docs/sql-reference/functions/string-replace-functions#replaceAll
+    "ClickHouse Docs: replaceAll"
   [base64URLEncode]: https://clickhouse.com/docs/sql-reference/functions/encoding-functions#base64urlencode
     "ClickHouse Docs: base64URLEncode"
   [sub-column syntax]: https://clickhouse.com/docs/sql-reference/data-types/newjson#reading-json-paths-as-sub-columns
@@ -2723,6 +2823,8 @@ Copyright (c) 2025-2026, ClickHouse.
     "ClickHouse Docs: bitShiftLeft"
   [bitShiftRight]: https://clickhouse.com/docs/sql-reference/functions/bit-functions#bitShiftRight
     "ClickHouse Docs: bitShiftRight"
+  [dateDiff]: https://clickhouse.com/docs/sql-reference/functions/date-time-functions#dateDiff
+    "ClickHouse Docs: dateDiff"
   [dictGet]: https://clickhouse.com/docs/sql-reference/functions/ext-dict-functions#dictget-dictgetordefault-dictgetornull
     "ClickHouse Docs: dictGet"
   [extract]: https://clickhouse.com/docs/sql-reference/functions/string-search-functions#extract

@@ -211,4 +211,23 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT COUNT(id) FROM engine_args_test.name_var9;
 DROP USER MAPPING FOR CURRENT_USER SERVER engine_args_svr;
 CALL clickhouse_perform('engine_args_admin', 'DROP DATABASE engine_args_test');
 
+/* ===== port option tests ===== */
+
+/* A port number should pass validation. */
+CREATE SERVER http_port_ok FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'engine_args_test', driver 'http', port '8123');
+DROP SERVER http_port_ok;
+
+/* Anything other than an integer between 1 and 65535 must be rejected. */
+CREATE SERVER http_port_bad FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'engine_args_test', driver 'http', port 'abc');
+CREATE SERVER http_port_bad FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'engine_args_test', driver 'http', port '8123abc');
+CREATE SERVER http_port_bad FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'engine_args_test', driver 'http', port '');
+CREATE SERVER http_port_bad FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'engine_args_test', driver 'http', port '0');
+CREATE SERVER http_port_bad FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'engine_args_test', driver 'http', port '65536');
+
 DROP SERVER engine_args_svr CASCADE;

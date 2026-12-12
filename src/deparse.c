@@ -889,6 +889,23 @@ classify_notin_subplan(SubPlan* subplan, PlannerInfo* root, Relids relids) {
     return NOTIN_SHIP_NONE;
 }
 
+/*
+ * True if text parses as an int the way PostgreSQL's JSON array index does:
+ * '1', '+1', ' 1', and '-2' do; '1a', '', and '99999999999' do not.
+ */
+static bool
+is_numeric_text(Datum d) {
+    char* value = TextDatumGetCString(d);
+    char* end;
+    bool numeric;
+
+    errno = 0;
+    strtoint(value, &end, 10);
+    numeric = end != value && *end == '\0' && errno == 0;
+    pfree(value);
+    return numeric;
+}
+
 /* Datetime +/- interval Param, which deparseIntervalOp splits into parts */
 static bool
 is_interval_param_op(OpExpr* oe) {
@@ -1007,13 +1024,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
                 }
 
                 /* PostgreSQL also interprets numeric text as array indexes. */
-                char* value = TextDatumGetCString(key->constvalue);
-                char* end;
-                errno = 0;
-                strtoint(value, &end, 10);
-                bool numeric = end != value && *end == '\0' && errno == 0;
-                pfree(value);
-                if (numeric) {
+                if (is_numeric_text(key->constvalue)) {
                     return false;
                 }
             }
@@ -1055,11 +1066,12 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
          * jsonb?_extract_path_text / jsonb?_extract_path are always
          * presented by the planner in variadic form: two args where
          * the second is a text[] constant.  Allow them through the
-         * variadic gate; only recurse on the column argument.
+         * variadic gate when the first is a column; only recurse on it.
          */
         if (cdef && (cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
                      cdef->cf_type == CF_JSON_EXTRACT_PATH)) {
-            if (list_length(fe->args) != 2 || !IsA(lsecond(fe->args), Const) ||
+            if (list_length(fe->args) != 2 || !IsA(linitial(fe->args), Var) ||
+                !IsA(lsecond(fe->args), Const) ||
                 ((Const*)lsecond(fe->args))->constisnull) {
                 return false;
             }
@@ -1106,6 +1118,12 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             !server_version_ge(glob_cxt->root, glob_cxt->foreignrel, 23, 8)) {
             return false;
         }
+
+        /* ClickHouse replaceAll accepts an empty pattern starting in 24.10 */
+        if (fe->funcid == F_REPLACE &&
+            !server_version_ge(glob_cxt->root, glob_cxt->foreignrel, 24, 10)) {
+            return false;
+        }
     } break;
     case T_SQLValueFunction:
         /* All handled by deparseSQLValueFunction(). */
@@ -1115,6 +1133,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
     case T_DistinctExpr: /* struct-equivalent to OpExpr */
     {
         OpExpr* oe = (OpExpr*)node;
+        CustomObjectDef* cdef;
 
         /*
          * Similarly, only shippable operators can be sent to remote.
@@ -1123,6 +1142,57 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
          */
         if (!chfdw_is_shippable(node, oe->opno, OperatorRelationId, fpinfo, NULL)) {
             return false;
+        }
+
+        cdef = chfdw_check_for_custom_operator(oe->opno, NULL);
+
+        /*
+         * Only JSON paths on a column map to ClickHouse sub-columns. In a
+         * chain such as (col -> 'a') ->> 'b', the inner step deparses to
+         * toJSONString(col.a), and ClickHouse rejects toJSONString(col.a).b.
+         */
+        if (cdef &&
+            (cdef->cf_type == CF_JSON_FETCHVAL ||
+             cdef->cf_type == CF_JSON_FETCHVAL_TEXT ||
+             cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
+             cdef->cf_type == CF_JSON_EXTRACT_PATH) &&
+            !IsA(linitial(oe->args), Var)) {
+            return false;
+        }
+
+        /*
+         * The #> and #>> path keys become dot-notation names, not a value
+         * sent to ClickHouse, so only the column needs checking.
+         */
+        if (cdef && (cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
+                     cdef->cf_type == CF_JSON_EXTRACT_PATH)) {
+            if (list_length(oe->args) != 2 || !IsA(lsecond(oe->args), Const) ||
+                ((Const*)lsecond(oe->args))->constisnull) {
+                return false;
+            }
+
+            ArrayType* path =
+                DatumGetArrayTypeP(((Const*)lsecond(oe->args))->constvalue);
+            if (array_contains_nulls(path)) {
+                return false;
+            }
+
+            /* PostgreSQL also interprets numeric text as array indexes. */
+            Datum* keys;
+            int nkeys;
+            deconstruct_array(
+                path, TEXTOID, -1, false, TYPALIGN_INT, &keys, NULL, &nkeys
+            );
+            for (int i = 0; i < nkeys; i++) {
+                if (is_numeric_text(keys[i])) {
+                    return false;
+                }
+            }
+
+            if (!foreign_expr_walker(linitial(oe->args), glob_cxt, EXPR_CTX_EXACT)) {
+                return false;
+            }
+            break;
         }
 
         if (is_interval_param_op(oe)) {
@@ -1807,7 +1877,7 @@ is_shippable_subplan(SubPlan* subplan, foreign_glob_cxt* glob_cxt, ExprTruthCtx 
  * expression into).
  */
 bool
-is_foreign_param(PlannerInfo* root, RelOptInfo* baserel, Expr* expr) {
+chfdw_is_foreign_param(PlannerInfo* root, RelOptInfo* baserel, Expr* expr) {
     if (expr == NULL) {
         return false;
     }
@@ -3228,6 +3298,27 @@ chfdw_encode_timestamp(Timestamp timestamp, char* buf) {
 }
 
 /*
+ * Quote only special values such as 'NaN', see get_const_expr(). ClickHouse
+ * treats quoted floats as String, so use its nan and inf literals
+ */
+static void
+deparseNumberLiteral(StringInfo buf, Oid type, const char* extval) {
+    if (strspn(extval, "0123456789+-eE.") == strlen(extval)) {
+        if (extval[0] == '+' || extval[0] == '-') {
+            appendStringInfo(buf, "(%s)", extval);
+        } else {
+            appendStringInfoString(buf, extval);
+        }
+    } else if (type == NUMERICOID) {
+        deparseStringLiteral(buf, extval);
+    } else if (strcmp(extval, "NaN") == 0) {
+        appendStringInfoString(buf, "nan");
+    } else {
+        appendStringInfoString(buf, extval[0] == '-' ? "(-inf)" : "inf");
+    }
+}
+
+/*
  * Emit printable ASCII as-is and \xHH for everything else. PG's bytea_out
  * hex format (\xHHHH...) does not round-trip through CH's string lexer past
  * a single byte: \x consumes exactly two hex digits.
@@ -3308,21 +3399,9 @@ emitArrayElement(
     case OIDOID:
     case FLOAT4OID:
     case FLOAT8OID:
-    case NUMERICOID: {
-        /*
-         * No need to quote unless it's a special value such as 'NaN'.
-         * See comments in get_const_expr().
-         */
-        if (strspn(extval, "0123456789+-eE.") == strlen(extval)) {
-            if (extval[0] == '+' || extval[0] == '-') {
-                appendStringInfo(buf, "(%s)", extval);
-            } else {
-                appendStringInfoString(buf, extval);
-            }
-        } else {
-            appendStringInfo(buf, "'%s'", extval);
-        }
-    } break;
+    case NUMERICOID:
+        deparseNumberLiteral(buf, element_type, extval);
+        break;
     case BOOLOID:
         if (strcmp(extval, "t") == 0) {
             appendStringInfoString(buf, "true");
@@ -3580,21 +3659,9 @@ deparseConst(Const* node, deparse_expr_cxt* context, bool showtype) {
     case OIDOID:
     case FLOAT4OID:
     case FLOAT8OID:
-    case NUMERICOID: {
-        /*
-         * No need to quote unless it's a special value such as 'NaN'.
-         * See comments in get_const_expr().
-         */
-        if (strspn(extval, "0123456789+-eE.") == strlen(extval)) {
-            if (extval[0] == '+' || extval[0] == '-') {
-                appendStringInfo(buf, "(%s)", extval);
-            } else {
-                appendStringInfoString(buf, extval);
-            }
-        } else {
-            deparseStringLiteral(buf, extval);
-        }
-    } break;
+    case NUMERICOID:
+        deparseNumberLiteral(buf, node->consttype, extval);
+        break;
     case BITOID:
     case VARBITOID:
         appendStringInfo(buf, "B'%s'", extval);
@@ -4104,34 +4171,40 @@ deparseSubscriptingRef(SubscriptingRef* node, deparse_expr_cxt* context) {
 }
 
 /*
- * Deparse jsonb_extract_path_text() / jsonb_extract_path() into ClickHouse
- * JSON dot notation.
+ * Deparse jsonb_extract_path_text() / jsonb_extract_path() and the #>> / #>
+ * operators into ClickHouse JSON dot notation.
  *
  *   jsonb_extract_path_text(col, 'k1', 'k2') → col."k1"."k2"
+ *   col #>> '{k1,k2}'                        → col."k1"."k2"
  *   jsonb_extract_path(col, 'k1')            → toJSONString(col."k1")
+ *   col #> '{k1}'                            → toJSONString(col."k1")
+ *   col #>> '{}'                             → toJSONString(col)
  *
- * The planner presents these in variadic form: two args where the second
- * is a text[] constant holding the path keys.
+ * The planner presents the functions in variadic form, and the operators
+ * natively: two args where the second is a text[] constant holding the path
+ * keys. An empty path always wraps: the bare column is JSON, not text.
  */
 static void
-deparseJsonbExtractPath(FuncExpr* node, deparse_expr_cxt* context, bool wrap_json) {
+deparseJsonbExtractPath(List* args, deparse_expr_cxt* context, bool return_as_json) {
     StringInfo buf = context->buf;
-    Const* arr     = (Const*)lsecond(node->args);
+    Const* arr     = (Const*)lsecond(args);
     ArrayType* array;
     Datum* elems;
     bool* nulls;
     int nelems;
-
-    if (wrap_json) {
-        appendStringInfoString(buf, "toJSONString(");
-    }
-
-    /* First arg is the JSONB column expression. */
-    deparseExpr((Expr*)linitial(node->args), context);
+    bool wrap;
 
     /* Second arg is text[] with path keys → dot notation. */
     array = DatumGetArrayTypeP(arr->constvalue);
     deconstruct_array(array, TEXTOID, -1, false, TYPALIGN_INT, &elems, &nulls, &nelems);
+    wrap = return_as_json || nelems == 0;
+
+    if (wrap) {
+        appendStringInfoString(buf, "toJSONString(");
+    }
+
+    /* First arg is the JSONB column expression. */
+    deparseExpr((Expr*)linitial(args), context);
 
     for (int i = 0; i < nelems; i++) {
         char* key = TextDatumGetCString(elems[i]);
@@ -4140,7 +4213,7 @@ deparseJsonbExtractPath(FuncExpr* node, deparse_expr_cxt* context, bool wrap_jso
         appendStringInfoString(buf, pgch_quote_ch_ident(key));
     }
 
-    if (wrap_json) {
+    if (wrap) {
         appendStringInfoChar(buf, ')');
     }
 }
@@ -4611,7 +4684,7 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
         case CF_JSON_EXTRACT_PATH_TEXT:
         case CF_JSON_EXTRACT_PATH: {
             deparseJsonbExtractPath(
-                node, context, cdef->cf_type == CF_JSON_EXTRACT_PATH
+                node->args, context, cdef->cf_type == CF_JSON_EXTRACT_PATH
             );
             return;
         }
@@ -4854,6 +4927,41 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
             appendStringInfoString(buf, "(nullIf(length(");
             deparseExpr((Expr*)linitial(node->args), context);
             appendStringInfoString(buf, "), 0))");
+            return;
+        case CF_TO_HEX:
+        case CF_TO_BIN: {
+            /* PostgreSQL uses lowercase hex and omits leading zeros */
+            Expr* arg = linitial(node->args);
+            bool hex  = cdef->cf_type == CF_TO_HEX;
+
+            appendStringInfo(
+                buf,
+                "replaceRegexpOne(%s(%s(",
+                hex ? "lower(hex" : "bin",
+                exprType((Node*)arg) == INT8OID ? "toInt64" : "toInt32"
+            );
+            deparseExpr(arg, context);
+            appendStringInfo(buf, ")%s), '^0+(.)', '\\\\1')", hex ? ")" : "");
+            return;
+        }
+        case CF_FLOAT_SIGN: {
+            /* ClickHouse sign() returns Int8 and gives 1 for NaN */
+            Expr* arg = linitial(node->args);
+
+            appendStringInfoString(buf, "toFloat64((");
+            deparseExpr(arg, context);
+            appendStringInfoString(buf, " > 0) - (");
+            deparseExpr(arg, context);
+            appendStringInfoString(buf, " < 0))");
+            return;
+        }
+        case CF_RIGHT:
+            /* ClickHouse before 25.1 returns whole string for negative constant */
+            appendStringInfoString(buf, "rightUTF8(");
+            deparseExpr(linitial(node->args), context);
+            appendStringInfoString(buf, ", materialize(");
+            deparseExpr(lsecond(node->args), context);
+            appendStringInfoString(buf, "))");
             return;
         case CF_ARRAY_POSITION:
             appendStringInfoChar(buf, '(');
@@ -5264,6 +5372,16 @@ findFunction(Oid typoid, char* name) {
     return result;
 }
 
+/* ClickHouse infers literal types without an explicit cast. */
+static void
+deparseTypedExpr(Expr* node, deparse_expr_cxt* context) {
+    if (IsA(node, Const)) {
+        deparseConst((Const*)node, context, true);
+    } else {
+        deparseExpr(node, context);
+    }
+}
+
 /* Deparse dotProduct for <#>; callers negate or reverse sort direction. */
 static void
 deparseVectorDotProduct(OpExpr* node, deparse_expr_cxt* context) {
@@ -5344,6 +5462,14 @@ deparseOpExpr(OpExpr* node, deparse_expr_cxt* context) {
             );
             goto cleanup;
         } break;
+        case CF_DATE_MI:
+            /* ClickHouse rejects '-' on Date32. */
+            appendStringInfoString(buf, "toInt32(dateDiff('day', ");
+            deparseTypedExpr(lsecond(node->args), context);
+            appendStringInfoString(buf, ", ");
+            deparseTypedExpr(linitial(node->args), context);
+            appendStringInfoString(buf, "))");
+            goto cleanup;
         case CF_VECTOR_NEG_IP:
             /* pgvector's <#> is the negative inner product */
             appendStringInfoString(buf, "(-");
@@ -5424,6 +5550,12 @@ deparseOpExpr(OpExpr* node, deparse_expr_cxt* context) {
             }
             /* Non-text key: fall through to standard deparse */
         } break;
+        case CF_JSON_EXTRACT_PATH_TEXT:
+        case CF_JSON_EXTRACT_PATH:
+            deparseJsonbExtractPath(
+                node->args, context, cdef->cf_type == CF_JSON_EXTRACT_PATH
+            );
+            goto cleanup;
         case CF_OPERATOR_FUNC: {
             /* ClickHouse picks narrower or unsigned types from integer args */
             char* cast = node->opresulttype == INT2OID ||
@@ -6582,6 +6714,31 @@ deparseAggref(Aggref* node, deparse_expr_cxt* context) {
 }
 
 /*
+ * ClickHouse rejects frames on ranking functions and lead/lag, which ignore
+ * frames in Postgres
+ */
+static bool
+window_func_takes_frame(Oid winfnoid) {
+    switch (winfnoid) {
+    case F_ROW_NUMBER:
+    case F_RANK_:
+    case F_DENSE_RANK_:
+    case F_NTILE:
+    case F_CUME_DIST_:
+    case F_PERCENT_RANK_:
+    case F_LEAD_ANYELEMENT:
+    case F_LEAD_ANYELEMENT_INT4:
+    case F_LEAD_ANYCOMPATIBLE_INT4_ANYCOMPATIBLE:
+    case F_LAG_ANYELEMENT:
+    case F_LAG_ANYELEMENT_INT4:
+    case F_LAG_ANYCOMPATIBLE_INT4_ANYCOMPATIBLE:
+        return false;
+    default:
+        return true;
+    }
+}
+
+/*
  * Deparse a WindowFunc node into context->buf.
  *
  * Generates: func_name(args) OVER (PARTITION BY ... ORDER BY ... frame)
@@ -6668,15 +6825,8 @@ deparseWindowFunc(WindowFunc* node, deparse_expr_cxt* context) {
         }
     }
 
-    /*
-     * Frame clause.  Skip for ranking functions (row_number, rank,
-     * dense_rank, ntile, cume_dist, percent_rank) since ClickHouse does not
-     * accept frame specifications for these.  For other functions, emit
-     * non-default frames only.
-     */
-    if (node->winfnoid != F_ROW_NUMBER && node->winfnoid != F_RANK_ &&
-        node->winfnoid != F_DENSE_RANK_ && node->winfnoid != F_NTILE &&
-        node->winfnoid != F_CUME_DIST_ && node->winfnoid != F_PERCENT_RANK_ &&
+    /* Emit non-default frames only, for functions ClickHouse accepts them on */
+    if (window_func_takes_frame(node->winfnoid) &&
         wc->frameOptions != (FRAMEOPTION_DEFAULTS | FRAMEOPTION_NONDEFAULT) &&
         (wc->frameOptions & FRAMEOPTION_NONDEFAULT)) {
         appendStringInfoChar(buf, ' ');
@@ -6829,11 +6979,7 @@ deparseRowExpr(RowExpr* node, deparse_expr_cxt* context) {
         }
 
         first = false;
-        if (IsA(lfirst(lc), Const)) {
-            deparseConst((Const*)lfirst(lc), context, true);
-        } else {
-            deparseExpr(lfirst(lc), context);
-        }
+        deparseTypedExpr(lfirst(lc), context);
     }
     appendStringInfoChar(buf, ')');
 }
@@ -6848,15 +6994,8 @@ deparseGroupingFunc(GroupingFunc* node, deparse_expr_cxt* context) {
         if (lc != list_head(node->args)) {
             appendStringInfoString(buf, ", ");
         }
-        if (IsA(lfirst(lc), Const)) {
-            /*
-             * deparseExpr passes false for deparseConst showtype,
-             * which is ambiguous with enable_positional_arguments.
-             */
-            deparseConst((Const*)lfirst(lc), context, true);
-        } else {
-            deparseExpr(lfirst(lc), context);
-        }
+        /* With enable_positional_arguments, bare integers can refer to SELECT items. */
+        deparseTypedExpr(lfirst(lc), context);
     }
     appendStringInfoChar(buf, ')');
 }
@@ -6876,7 +7015,7 @@ deparseCoerceViaIO(CoerceViaIO* node, deparse_expr_cxt* context) {
             appendStringInfoString(buf, "Nullable(");
         }
 
-        appendStringInfoString(buf, deparse_type_name(node->resulttype, 0));
+        appendStringInfoString(buf, deparse_type_name(node->resulttype, -1));
 
         if (node->resultcollid == 1) {
             appendStringInfoChar(buf, ')');

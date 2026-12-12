@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 
 # Start and stop various versions of ClickHouse. Requires:
 #
@@ -20,38 +20,71 @@ The runch commands are:
 EOF
 }
 
-# https://stackoverflow.com/a/246128
-dir="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
-name="$(basename "${BASH_SOURCE[0]}")"
+dir="$(CDPATH='' cd -- "$(dirname -- "$0")" >/dev/null 2>&1 && pwd)"
+name="$(basename "$0")"
 
 cfg_file() {
-    # Determine which file from ./configs to use.
-    local version="$1"
-    # Default config.
     fn=default
-    if [[ "$version" =~ [.][0-9]+$ ]] && [ "${version%%.*}" -lt 25 ]; then
-        fn=allow_object
-        # Enable the JSON type in release prior to 2025.
-        if [ "${version:0:4}" == "24.8" ]; then
-            # The setting was renamed.
-            fn=allow_json
-        fi
-    fi
+    major="${1%%.*}"
+    case "${1##*.}" in
+        ''|*[!0-9]*) ;;
+        *)
+            if [ "$major" != "$1" ] && [ "$major" -lt 25 ]; then
+                # Enable JSON before 25.0. ClickHouse renamed its setting in 24.8.
+                case "$1" in
+                    24.8*) fn=allow_json ;;
+                    *) fn=allow_object ;;
+                esac
+            fi
+            ;;
+    esac
 
     mkdir -p "$HOME/.clickhouse/configs"
     cp "$dir/configs/$fn.yaml" "$HOME/.clickhouse/configs/runch-$fn.yaml"
     echo "runch-$fn"
 }
 
+lake_pid="${TMPDIR:-/tmp}/runch-lake.pid"
+lake_log="${TMPDIR:-/tmp}/runch-lake.log"
+
+stop_lake() {
+    if [ -f "$lake_pid" ]; then
+        kill "$(cat "$lake_pid")" 2> /dev/null || true
+        rm -f "$lake_pid"
+    fi
+}
+
+# Seed an Iceberg warehouse under server user_files, then serve its REST
+# catalog on port 8181 for test/sql/import_lake.sql
+start_lake() {
+    data="$(chctl local client --name "$1" -q "SELECT path FROM system.disks WHERE name = 'default'")"
+    bin="$HOME/.clickhouse/versions/$(chctl local client --name "$1" -q 'SELECT version()')"
+    warehouse="${data:?}user_files/pg_clickhouse_lake"
+    rm -rf "$warehouse"
+    # seed.sh exits 77 when ClickHouse is too old
+    PATH="$bin:$PATH" sh "$dir/../test/lake/seed.sh" "$warehouse" || return $(($? != 77))
+
+    printf 'Starting Iceberg catalog\n'
+    nohup python3 -I "$dir/../test/lake/catalog.py" 8181 "$warehouse" > "$lake_log" 2>&1 < /dev/null &
+    echo $! > "$lake_pid"
+    if ! curl -sf --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:8181/v1/config; then
+        cat "$lake_log"
+        return 1
+    fi
+}
+
 case "$1" in
     stop)
         chctl local server stop-all # stop "$name"
+        stop_lake
         ;;
     start)
         version="${2:-26.6}"
 
         chctl local server stop-all # stop "$name"
+        stop_lake
         chctl local server start --name "$name-$version" --version "$version" --config-file "$(cfg_file "$version")"
+        start_lake "$name-$version"
         ;;
     status)
         chctl local server list

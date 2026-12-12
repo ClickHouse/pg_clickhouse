@@ -210,7 +210,6 @@ http_server_version(void* conn) {
 
 static void
 kill_query(void* conn, const char* query_id) {
-    ch_http_response_t* resp;
     ch_query query = new_query(
         psprintf("kill query where query_id=%s", ch_quote_literal(query_id)),
         0,
@@ -221,9 +220,11 @@ kill_query(void* conn, const char* query_id) {
     );
 
     /* Not cancellable: it's the cleanup for an already cancelled query. */
-    resp = ch_http_simple_query(conn, &query, NULL);
-    if (resp != NULL) {
-        ch_http_response_free(resp);
+    const ch_http_request req = { .query = &query };
+    HttpStream* stream        = ch_http_stream_begin(conn, &req);
+
+    if (stream != NULL) {
+        ch_http_stream_end(stream);
     }
 }
 
@@ -286,41 +287,16 @@ report_http_stream_query_failure(
 
 static void
 http_simple_insert(void* conn, const ch_query* query) {
-    ch_http_response_t* resp = ch_http_simple_query(conn, query, http_canceled);
+    const ch_http_request req = { .query = query, .cancel = http_canceled };
+    HttpStream* stream        = ch_http_stream_begin(conn, &req);
 
-    if (resp == NULL) {
+    if (stream == NULL) {
         ereport(ERROR, errcode(ERRCODE_FDW_OUT_OF_MEMORY), errmsg("out of memory"));
     }
-
-    if (resp->http_status == CH_HTTP_STATUS_CANCELED) {
-        kill_query(conn, resp->query_id);
-        ch_http_response_free(resp);
-
-        CHECK_FOR_INTERRUPTS();
-        ereport(
-            ERROR,
-            errcode(ERRCODE_SQL_ROUTINE_EXCEPTION),
-            errmsg("pg_clickhouse: query was aborted")
-        );
+    if (!ch_http_status_ok(ch_http_stream_status(stream))) {
+        report_http_stream_query_failure(conn, query, stream);
     }
-
-    if (!ch_http_status_ok(resp->http_status)) {
-        char error[CH_ERROR_MSG_LEN];
-        long status = resp->http_status;
-
-        ch_http_copy_error(error, sizeof(error), resp->data, resp->datasize);
-        ch_http_response_free(resp);
-
-        ereport(
-            ERROR,
-            errcode(ERRCODE_SQL_ROUTINE_EXCEPTION),
-            errmsg("pg_clickhouse: %s", error),
-            status < 404 ? 0 : errdetail_internal("Remote Query: %.64000s", query->sql),
-            errcontext("HTTP status code: %li", status)
-        );
-    }
-
-    ch_http_response_free(resp);
+    ch_http_stream_end(stream);
 }
 
 /* pgch_chunk_source cancellation poll, checked between reads. */
@@ -1115,18 +1091,43 @@ chfdw_run_text_query(UserMapping* user, const char* sql, int ncols) {
     return rows;
 }
 
+static bool
+is_lake_catalog(UserMapping* user, const char* database, const char* settings) {
+    List* rows = chfdw_run_text_query(
+        user,
+        psprintf(
+            "SELECT engine FROM system.databases WHERE name = %s%s",
+            ch_quote_literal(database),
+            settings
+        ),
+        1
+    );
+    char** row = rows ? linitial(rows) : NULL;
+
+    return row && row[0] && strcmp(row[0], "DataLakeCatalog") == 0;
+}
+
 List*
 chfdw_construct_create_tables(ImportForeignSchemaStmt* stmt, ForeignServer* server) {
     UserMapping* user = GetUserMapping(GetUserId(), server->serverid);
     List* result      = NIL;
-    List* tables      = chfdw_run_text_query(
+    /* 25.10 hides DataLakeCatalog databases from system tables by default */
+    const char* lake_settings =
+        chfdw_version_ge(chfdw_get_server_version(user), 25, 8)
+            ? " SETTINGS show_data_lake_catalogs_in_system_tables = 1"
+            : "";
+    bool lake = is_lake_catalog(user, stmt->remote_schema, lake_settings);
+    /* Selecting engine would resolve metadata of every catalog table */
+    List* tables = chfdw_run_text_query(
         user,
         psprintf(
-            "SELECT name, engine, engine_full "
+            "SELECT name, %s "
             "FROM system.tables "
             "WHERE name NOT LIKE '.inner%%' "
-            "AND database = %s",
-            ch_quote_literal(stmt->remote_schema)
+            "AND database = %s ORDER BY name%s",
+            lake ? "'', ''" : "engine, engine_full",
+            ch_quote_literal(stmt->remote_schema),
+            lake_settings
         ),
         3
     );
@@ -1183,16 +1184,26 @@ chfdw_construct_create_tables(ImportForeignSchemaStmt* stmt, ForeignServer* serv
             quote_identifier(table_name)
         );
 
+        /*
+         * Use DESCRIBE for direct lookup of selected catalog tables.
+         * system.columns lists catalog again. Older ClickHouse versions can
+         * fetch remote metadata for every table before filtering by name.
+         */
         List* columns = chfdw_run_text_query(
             user,
-            psprintf(
-                "SELECT name, type "
-                "FROM system.columns "
-                "WHERE database = %s "
-                "AND table = %s",
-                ch_quote_literal(stmt->remote_schema),
-                ch_quote_literal(table_name)
-            ),
+            lake ? psprintf(
+                       "DESCRIBE TABLE %s.%s SETTINGS describe_compact_output = 1",
+                       pgch_quote_ch_ident(stmt->remote_schema),
+                       pgch_quote_ch_ident(table_name)
+                   )
+                 : psprintf(
+                       "SELECT name, type "
+                       "FROM system.columns "
+                       "WHERE database = %s "
+                       "AND table = %s",
+                       ch_quote_literal(stmt->remote_schema),
+                       ch_quote_literal(table_name)
+                   ),
             2
         );
         ListCell* clc;
@@ -1275,7 +1286,7 @@ chfdw_construct_create_tables(ImportForeignSchemaStmt* stmt, ForeignServer* serv
                     break;
                 }
             }
-        } else if (engine) {
+        } else if (engine && *engine) {
             appendStringInfo(&buf, ", engine %s", quote_literal_cstr(engine));
         }
 

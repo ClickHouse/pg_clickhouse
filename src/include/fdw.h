@@ -277,13 +277,13 @@ chfdw_vector_planner_warnings(void);
 extern void
 chfdw_extract_options(
     List* defelems,
-    char** driver,
+    ch_driver* driver,
     char** host,
     int* port,
     char** dbname,
     char** username,
     char** password,
-    char** compression,
+    chc_compression* compression,
     tls_mode* tls,
     tls_version* min_tls_version,
     pgch_encoding_check* encoding_check
@@ -320,7 +320,7 @@ chfdw_is_foreign_expr(
     bool exact_ctx
 );
 extern bool
-is_foreign_param(PlannerInfo* root, RelOptInfo* baserel, Expr* expr);
+chfdw_is_foreign_param(PlannerInfo* root, RelOptInfo* baserel, Expr* expr);
 extern char*
 chfdw_deparse_insert_sql(
     StringInfo buf,
@@ -406,6 +406,7 @@ typedef enum {
     CF_DATE_PART,            /* date_part function */
     CF_DATETIME_PL_INTERVAL, /* date/timestamp/timestamptz + interval */
     CF_DATETIME_MI_INTERVAL, /* date/timestamp/timestamptz - interval */
+    CF_DATE_MI,              /* date - date → dateDiff */
     CF_TIMEZONE,             /* timezone */
     CF_HSTORE_FETCHVAL,      /* -> operation on hstore */
     CF_INTARRAY_IDX,
@@ -456,6 +457,10 @@ typedef enum {
     CF_VECTOR_NEG_IP,          /* pgvector <#> → -dotProduct */
     CF_VECTOR_DOT,             /* pgvector inner_product → dotProduct */
     CF_OPERATOR_FUNC,          /* operator → function */
+    CF_TO_HEX,
+    CF_TO_BIN,
+    CF_FLOAT_SIGN,
+    CF_RIGHT,
 } custom_object_type;
 
 typedef enum {

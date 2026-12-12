@@ -1000,8 +1000,7 @@ DROP SERVER http_secure_false;
 /* An unknown value must be rejected. */
 CREATE SERVER http_secure_bad FOREIGN DATA WRAPPER clickhouse_fdw
     OPTIONS(dbname 'http_test', driver 'http', secure 'maybe');
-ERROR:  invalid value for option "secure": "maybe"
-HINT:  Valid values are: on, off, auto.
+ERROR:  secure requires a Boolean value
 /* ===== min_tls_version option tests ===== */
 /* All accepted values for the min_tls_version option should pass validation. */
 CREATE SERVER http_min_tls_v1 FOREIGN DATA WRAPPER clickhouse_fdw

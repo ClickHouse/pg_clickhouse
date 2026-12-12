@@ -16,24 +16,87 @@ All notable changes to this project will be documented in this file. It uses the
     in Postgres for earlier ClickHouse versions. For array keys and other
     types that cannot be `Nullable`, grouping sets return empty values instead
     of `NULL` when leaving out those keys ([#465]).
-
-### 🚀 Distribution
-
-*   Updated the Postgres 19 OCI image to rc2.
+*   Run `char_length()`, `character_length()`, `floor()`, `ceil()`, and
+    `ceiling()` in ClickHouse. Run `replace()` there on ClickHouse 24.10+
+    ([#477]).
+*   Run `erf()`, `erfc()`, `cbrt()`, `trunc()`, `sign()`, `position()`,
+    `left()`, `right()`, `crc32()`, `to_hex()`, and `to_bin()` in ClickHouse
+    ([#479]).
+*   Added support for pushing down the JSON/JSONB `#>` and `#>>` path
+    operators when the path is a constant `text[]` with no `NULL` or numeric
+    elements. Chained JSON paths such as `(data -> 'a') ->> 'b'` now
+    evaluate in Postgres instead of failing in ClickHouse. Thanks to @deeox
+    for the PR ([#470])!
+*   Added support for ClickHouse [DataLakeCatalog] databases to
+    `IMPORT FOREIGN SCHEMA`, including Iceberg REST catalogs ([#408]).
 
 ### 🐞 Bug Fixes
 
+*   Fixed pushdown of `lead()` and `lag()` by omitting window frame clauses.
+    ClickHouse rejects these clauses, and Postgres ignores them for these
+    functions ([#475]).
+*   Fixed ClickHouse errors when casting through `text` to `varchar` or
+    `numeric`. These casts previously sent `FixedString` without a length or
+    `Decimal` without a precision ([#476]).
+*   Fixed errors in ClickHouse queries such as `current_date - date(ts)`.
+    Since v0.11.1, casting a timestamp to `date` produces a `Date32` value.
+    ClickHouse rejects `-` on `Date32`, so pg_clickhouse now uses `dateDiff()`
+    to count days between dates and sends date literals as `Date32` ([#483]).
+*   `CREATE SERVER` and `ALTER SERVER` now reject invalid `port`, `driver`,
+    and `compression` values, which were previously ignored or failed on
+    connect. A server that already stores an invalid value raises an error on
+    connect, and will not restore from a dump, until fixed with `ALTER SERVER`.
+    Thanks to Kevin Biju for the patch ([#478])!
+*   Fixed `EXISTS` subqueries that could return too few rows in ClickHouse.
+    For `EXISTS` and `NOT EXISTS`, pg_clickhouse now puts conditions such as
+    `lines.num <> orders.id` in the join's `ON` clause. Postgres runs these
+    joins locally with ClickHouse versions before 26.3 ([#347]).
+*   Postgres now runs `EXISTS` joins locally when a filter cannot run in
+    ClickHouse. When Postgres rewrites `LEFT JOIN ... IS NULL` as an anti
+    join, pg_clickhouse keeps `WHERE` filters after the join so matching
+    rows do not appear unmatched ([#494]).
+*   Fixed a potential symbol conflict with postgres_fdw ([#489]).
 *   Fixed the pushdown of `concat_ws()`, which returned NULL when any value
-    was NULL instead of skipping NULL values as Postgres does. A non-constant
-    separator, which ClickHouse rejected, and a `VARIADIC ARRAY[...]`
-    argument, which returned wrong results, now also push down correctly
-    ([#445]).
+    was NULL instead of skipping NULL values as Postgres does. It now pushes
+    down as `concatWithSeparatorIgnoreNulls()` to ClickHouse 26.12 and later
+    when the separator is a constant, and otherwise as a `concat()` expression
+    that filters out the NULLs. A non-constant separator, which ClickHouse
+    rejected, and a `VARIADIC ARRAY[...]` argument, which returned wrong
+    results, now also push down correctly ([#445]).
+
+### 🚀 Distribution
+
+*   Updated the Postgres 19 OCI image to 19.0.
 
   [v0.11.2]: https://github.com/ClickHouse/pg_clickhouse/compare/v0.11.1...v0.11.2
   [#445]: https://github.com/ClickHouse/pg_clickhouse/pull/445
     "ClickHouse/pg_clickhouse#445 Skip NULL values in pushed-down concat_ws()"
+  [DataLakeCatalog]: https://clickhouse.com/docs/engines/database-engines/datalakecatalog
+    "ClickHouse Docs: DataLakeCatalog"
+  [#408]: https://github.com/ClickHouse/pg_clickhouse/pull/408
+    "ClickHouse/pg_clickhouse#408 Support IMPORT FOREIGN SCHEMA for DataLakeCatalog databases"
   [#465]: https://github.com/ClickHouse/pg_clickhouse/pull/465
     "ClickHouse/pg_clickhouse#465 Support grouping sets"
+  [#470]: https://github.com/ClickHouse/pg_clickhouse/pull/470
+    "ClickHouse/pg_clickhouse#470 Push down JSON/JSONB #> and #>> path operators"
+  [#475]: https://github.com/ClickHouse/pg_clickhouse/pull/475
+    "ClickHouse/pg_clickhouse#475 Fix lag/lead with OVER"
+  [#476]: https://github.com/ClickHouse/pg_clickhouse/pull/476
+    "ClickHouse/pg_clickhouse#476 Fix casts through text to varchar and numeric"
+  [#477]: https://github.com/ClickHouse/pg_clickhouse/pull/477
+    "ClickHouse/pg_clickhouse#477 Run more text and rounding functions in ClickHouse"
+  [#479]: https://github.com/ClickHouse/pg_clickhouse/pull/479
+    "ClickHouse/pg_clickhouse#479 Run more math, text, and encoding functions in ClickHouse"
+  [#483]: https://github.com/ClickHouse/pg_clickhouse/pull/483
+    "ClickHouse/pg_clickhouse#483 Fix date subtraction in ClickHouse"
+  [#478]: https://github.com/ClickHouse/pg_clickhouse/pull/478
+    "ClickHouse/pg_clickhouse#478 Validate port, driver, and compression server options"
+  [#347]: https://github.com/ClickHouse/pg_clickhouse/pull/347
+    "ClickHouse/pg_clickhouse#347 Fix pushdown of EXISTS and NOT EXISTS"
+  [#494]: https://github.com/ClickHouse/pg_clickhouse/pull/494
+    "ClickHouse/pg_clickhouse#494 Split SEMI and ANTI join pushdown"
+  [#489]: https://github.com/ClickHouse/pg_clickhouse/pull/489
+    "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
 
 ## [v0.11.1] — 2026-11-09
 

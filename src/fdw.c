@@ -2313,6 +2313,26 @@ extract_join_equals(List* conds, List** to) {
     return res;
 }
 
+static bool
+semi_join_needs_nonequi_on(
+    List* joinclauses,
+    RelOptInfo* outerrel,
+    RelOptInfo* innerrel
+) {
+    ListCell* lc;
+
+    foreach (lc, joinclauses) {
+        RestrictInfo* rinfo = lfirst_node(RestrictInfo, lc);
+
+        if (bms_overlap(rinfo->clause_relids, outerrel->relids) &&
+            bms_overlap(rinfo->clause_relids, innerrel->relids) &&
+            !is_simple_join_clause((Expr*)rinfo)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /*
  * Check if reltarget is safe for semi-join pushdown. Returns false if the
  * target references columns from the inner relation that aren't in outer
@@ -2569,18 +2589,23 @@ foreign_join_ok(
         break;
 
     case JOIN_SEMI:
-    case JOIN_ANTI:
 
         /*
-         * For semi/anti-join, inner's conditions go to joinclauses (ON),
-         * outer's conditions go to remote_conds (WHERE). Extract join key
-         * equalities to joinclauses for the ON clause.
+         * Apply match conditions in ON. ClickHouse LEFT SEMI JOIN picks one
+         * match, so filtering afterward can miss another that qualifies.
          */
+        if (fpinfo->local_conds) {
+            return false;
+        }
+        fpinfo->joinclauses  = list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
+        fpinfo->joinclauses  = list_concat(fpinfo->joinclauses, fpinfo->remote_conds);
+        fpinfo->remote_conds = list_copy(fpinfo_o->remote_conds);
+        break;
+
+    case JOIN_ANTI:
         fpinfo->joinclauses = list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
         fpinfo->remote_conds =
             list_concat(fpinfo->remote_conds, fpinfo_o->remote_conds);
-        fpinfo->remote_conds =
-            extract_join_equals(fpinfo->remote_conds, &fpinfo->joinclauses);
 
         /*
          * Subquery-wrapping a join-typed input would require its
@@ -2641,6 +2666,21 @@ foreign_join_ok(
         }
         if (!has_equi_key) {
             return false;
+        }
+
+        /*
+         * ClickHouse before 26.3 rejects non-equality ON conditions across
+         * both sides with join_use_nulls enabled. ClickHouse 23.x rejects them
+         * regardless. Check last to avoid unnecessary connections during
+         * planning.
+         */
+        if (semi_join_needs_nonequi_on(fpinfo->joinclauses, outerrel, innerrel)) {
+            UserMapping* user = chfdw_rel_user_mapping(root, joinrel);
+
+            if (user == NULL ||
+                !chfdw_version_ge(chfdw_get_server_version(user), 26, 3)) {
+                return false;
+            }
         }
     }
 
@@ -3003,7 +3043,7 @@ foreign_grouping_ok(PlannerInfo* root, RelOptInfo* grouped_rel, Node* havingQual
              * If it would be a foreign param, we can't put it into the tlist,
              * so we have to fail.
              */
-            if (is_foreign_param(root, grouped_rel, expr)) {
+            if (chfdw_is_foreign_param(root, grouped_rel, expr)) {
                 return false;
             }
 
@@ -3399,7 +3439,7 @@ foreign_window_ok(PlannerInfo* root, RelOptInfo* window_rel) {
         /*
          * If it would be a foreign param, we can't put it into the tlist.
          */
-        if (is_foreign_param(root, window_rel, expr)) {
+        if (chfdw_is_foreign_param(root, window_rel, expr)) {
             return false;
         }
 
