@@ -1924,9 +1924,10 @@ equivalents as follows:
 *   `btrim`: [trimBoth]
 *   `ltrim`: [trimLeft]
 *   `rtrim`: [trimRight]
-*   `concat_ws`: [concat] of each value prefixed with the separator, with
-    [ifNull] to skip `NULL` values and [substring] to remove the leading
-    separator.
+*   `concat_ws`: [concatWithSeparatorIgnoreNulls] on ClickHouse 26.12+ when
+    the separator is a constant, otherwise [concat] of each value prefixed
+    with the separator, with [ifNull] to skip `NULL` values and [substring]
+    to remove the leading separator.
 *   `lower(text)`: [lowerUTF8]
 *   `upper(text)`: [upperUTF8]
 *   `substring(text, ...)` & `substr(text, ...)`: [substringUTF8]
@@ -2731,6 +2732,8 @@ Copyright (c) 2025-2026, ClickHouse.
     "ClickHouse Docs: trimRight"
   [concat]: https://clickhouse.com/docs/sql-reference/functions/string-functions#concat
     "ClickHouse Docs: concat"
+  [concatWithSeparatorIgnoreNulls]: https://clickhouse.com/docs/sql-reference/functions/string-functions#concatWithSeparatorIgnoreNulls
+    "ClickHouse Docs: concatWithSeparatorIgnoreNulls"
   [ifNull]: https://clickhouse.com/docs/sql-reference/functions/functions-for-nulls#ifnull
     "ClickHouse Docs: ifNull"
   [lowerUTF8]: https://clickhouse.com/docs/sql-reference/functions/string-functions#lowerutf8

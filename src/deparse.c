@@ -5017,10 +5017,14 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
         case CF_CONCAT_WS: {
             /*
              * ClickHouse concat_ws() returns NULL when any value is NULL,
-             * but Postgres skips NULL values. Filter them out: prefix each
-             * value with the separator, turn a NULL result into '', then
-             * strip the leading separator. A NULL separator still returns
-             * NULL, because length(NULL) is NULL.
+             * but Postgres skips NULL values. ClickHouse 26.12 and later
+             * provide concatWithSeparatorIgnoreNulls(), which skips them
+             * but requires a constant separator.
+             *
+             * Otherwise filter them out: prefix each value with the
+             * separator, turn a NULL result into '', then strip the leading
+             * separator. A NULL separator still returns NULL, because
+             * length(NULL) is NULL.
              *
              *   substring(concat(ifNull(concat(sep, v1), ''), ...),
              *             length(sep) + 1)
@@ -5028,6 +5032,9 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
             Expr* sep     = (Expr*)linitial(node->args);
             List* values  = list_copy_tail(node->args, 1);
             bool no_value = true;
+            bool ignore_nulls =
+                IsA(sep, Const) &&
+                server_version_ge(context->root, context->scanrel, 26, 12);
             ListCell* lc;
 
             /* Expand VARIADIC ARRAY[...] into its elements. */
@@ -5039,12 +5046,22 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
                 );
             }
 
-            appendStringInfoString(buf, "substring(concat(");
+            if (ignore_nulls) {
+                appendStringInfoString(buf, "concatWithSeparatorIgnoreNulls(");
+                deparseExpr(sep, context);
+            } else {
+                appendStringInfoString(buf, "substring(concat(");
+            }
             foreach (lc, values) {
                 Expr* value = (Expr*)lfirst(lc);
 
                 /* Postgres skips NULL constants, so leave them out. */
                 if (IsA(value, Const) && ((Const*)value)->constisnull) {
+                    continue;
+                }
+                if (ignore_nulls) {
+                    appendStringInfoString(buf, ", ");
+                    deparseExpr(value, context);
                     continue;
                 }
                 if (!no_value) {
@@ -5056,6 +5073,10 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
                 deparseExpr(value, context);
                 appendStringInfoString(buf, "), '')");
                 no_value = false;
+            }
+            if (ignore_nulls) {
+                appendStringInfoChar(buf, ')');
+                return;
             }
             if (no_value) {
                 appendStringInfoString(buf, "''");
