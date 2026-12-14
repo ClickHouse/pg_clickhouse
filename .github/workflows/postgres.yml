@@ -40,7 +40,7 @@ jobs:
           version: ${{ matrix.pg.version }}
           packages: libcurl4-openssl-dev uuid-dev liblz4-dev libzstd-dev libre2-dev libicu-dev
       - name: Install Extensions
-        run: sudo pgxn install re2 && sudo pgxn install "${{ matrix.pg.version == 14 && 'vector=0.8.7' || 'vector' }}"
+        run: sudo pgxn install re2 && sudo env MAKEFLAGS=OPTFLAGS= pgxn install "${{ matrix.pg.version == 14 && 'vector=0.8.7' || 'vector' }}"
       - name: Checkout the Repository
         uses: actions/checkout@v7
         with: { submodules: recursive }
@@ -50,12 +50,24 @@ jobs:
         run: make
       - name: Install
         run: sudo make install
+      - name: Enable Core Dumps
+        run: |
+          sudo sysctl -qw kernel.core_pattern=/tmp/core.%e.%p
+          sudo prlimit --pid "$(head -1 "$PGDATA/postmaster.pid")" --core=unlimited
       - name: Test
         id: test
         run: make installcheck
       - name: Show Diffs
         if: failure() && steps.test.outcome == 'failure'
         run: find . -name regression.diffs -exec cat {} +
+      - name: Show Crash
+        if: failure() && steps.test.outcome == 'failure'
+        run: |
+          compgen -G '/tmp/core.*' || exit 0
+          sudo apt-get install -qq gdb
+          for core in /tmp/core.*; do
+            gdb -batch -ex 'bt full' "$("$PG_CONFIG" --bindir)/postgres" "$core"
+          done
       - name: Upload Diffs
         if: failure() && steps.test.outcome == 'failure'
         uses: actions/upload-artifact@v7
