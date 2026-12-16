@@ -46,7 +46,7 @@ $$);
 
 CALL clickhouse_perform('fuzz_admin', $$
     CREATE TABLE fuzz_test.times (
-        id Int32, d Date, d32 Date32, dt DateTime('UTC'), dt64 DateTime64(6, 'UTC'), nd Nullable(Date)
+        id Int32, d Date, d32 Date32, dt DateTime('UTC'), dt64 DateTime64(6, 'UTC'), ndate Nullable(Date)
     ) ENGINE = MergeTree ORDER BY id
 $$);
 CALL clickhouse_perform('fuzz_admin', $$
@@ -59,7 +59,7 @@ $$);
 
 CALL clickhouse_perform('fuzz_admin', $$
     CREATE TABLE fuzz_test.nested (
-        id Int32, ai Array(Int32), ans Array(Nullable(String)), af Array(Float64),
+        id Int32, ai Array(Int32), astr Array(Nullable(String)), af Array(Float64),
         m Map(String, Int32), t Tuple(Int32, String), j JSON
     ) ENGINE = MergeTree ORDER BY id
 $$);
