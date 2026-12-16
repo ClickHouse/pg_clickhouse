@@ -1055,13 +1055,28 @@ The default is an empty string. pg_clickhouse always sends these built-in
 settings, which this parameter overrides by key:
 
 ```
-join_use_nulls 1, group_by_use_nulls 1, final 1, transform_null_in 0
+join_use_nulls 1, group_by_use_nulls 1, final 1, transform_null_in 0, send_timeout 86400
 ```
 
 Correct results depend on `join_use_nulls` for outer joins,
 `group_by_use_nulls` for [grouping sets](#grouping-sets), and
 `transform_null_in` for the `IN` family (see
 [IN and NULL Semantics](#in-and-null-semantics)).
+
+`send_timeout` is how long, in seconds, ClickHouse waits for pg_clickhouse to
+read more of a result before it fails the query. PostgreSQL reads the rows of
+a foreign scan only as its plan needs them, so it can leave a result unread
+for a long time, e.g., while it builds a hash table from the other side of a
+join or while a cursor stays open. With the ClickHouse default of 5 minutes
+such a query fails with `unexpected eof`. But the lifetime of a statement is
+PostgreSQL's to decide (via `statement_timeout`), not ClickHouse's.
+
+This setting works for the binary driver with ClickHouse 23.10 and later;
+earlier versions use `receive_timeout` for this purpose. For the http driver
+the limit is `http_send_timeout` (30 seconds by default), which ClickHouse
+reads only from its own configuration. When queries fail with `transfer closed
+with outstanding read data remaining`, increase it in the profile of the
+ClickHouse user or use the binary driver.
 
 The syntax is a comma-delimited list of key/value pairs separated by one or
 more spaces. Keys must correspond to [ClickHouse settings]. Escape spaces,

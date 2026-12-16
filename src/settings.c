@@ -50,15 +50,19 @@ static const struct {
     { "enable_quantized_codec",                     26, 8  },
 };
 
-/* Settings pg_clickhouse needs for PostgreSQL semantics */
+/*
+ * Settings pg_clickhouse needs for PostgreSQL semantics, and for the way the
+ * executor reads a result.
+ */
 static const struct {
     char* name;
     char* value;
 } defaults[] = {
-    { "join_use_nulls",     "1" },
-    { "group_by_use_nulls", "1" },
-    { "final",              "1" },
-    { "transform_null_in",  "0" },
+    { "join_use_nulls",     "1"     },
+    { "group_by_use_nulls", "1"     },
+    { "final",              "1"     },
+    { "transform_null_in",  "0"     },
+    { "send_timeout",       "86400" },
 };
 
 /* Return settings option value from options, or NULL if absent. */

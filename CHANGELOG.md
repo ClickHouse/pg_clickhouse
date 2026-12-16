@@ -77,6 +77,11 @@ All notable changes to this project will be documented in this file. It uses the
     made Postgres re-run a ClickHouse subquery such as
     `x IN (SELECT ... ORDER BY ... LIMIT n)` for every row of the outer query
     ([#506]).
+*   Fixed `unexpected eof` errors from the binary driver in queries where
+    Postgres left the result of a ClickHouse query unread for more than five
+    minutes, for example while building a hash table for a join or holding a
+    cursor open. pg_clickhouse now sends `send_timeout 86400` with its
+    built-in settings ([#508]).
 
 ### 🚀 Distribution
 
@@ -119,6 +124,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
   [#506]: https://github.com/ClickHouse/pg_clickhouse/pull/506
     "ClickHouse/pg_clickhouse#506 Fix the negative cost of the LIMIT pushdown path"
+  [#508]: https://github.com/ClickHouse/pg_clickhouse/pull/508
+    "ClickHouse/pg_clickhouse#508 Send long send_timeout with the built-in settings"
 
 ## [v0.11.1] — 2026-11-09
 
