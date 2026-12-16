@@ -69,6 +69,10 @@ All notable changes to this project will be documented in this file. It uses the
     followed the parsing of a `port` option, such as a failed connection to a
     server with that option ([#509]).
 *   Fixed a potential symbol conflict with postgres_fdw ([#489]).
+*   Fixed the planner cost of a pushed-down `LIMIT`, which was negative. It
+    made Postgres re-run a ClickHouse subquery such as
+    `x IN (SELECT ... ORDER BY ... LIMIT n)` for every row of the outer query
+    ([#506]).
 
 ### 🚀 Distribution
 
@@ -107,6 +111,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#509 Restore PostgreSQL error handling after parsing a port"
   [#489]: https://github.com/ClickHouse/pg_clickhouse/pull/489
     "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
+  [#506]: https://github.com/ClickHouse/pg_clickhouse/pull/506
+    "ClickHouse/pg_clickhouse#506 Fix the negative cost of the LIMIT pushdown path"
 
 ## [v0.11.1] — 2026-11-09
 

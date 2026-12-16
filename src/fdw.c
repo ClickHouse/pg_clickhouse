@@ -3709,6 +3709,10 @@ add_foreign_final_paths(
     List* fdw_private;
     ForeignPath* final_path;
     FinalPathExtraData* extra = (FinalPathExtraData*)fextra;
+    double rows;
+    int width;
+    Cost startup_cost;
+    Cost total_cost;
 
     /*
      * Currently, we only support this for SELECT commands
@@ -3816,6 +3820,32 @@ add_foreign_final_paths(
         list_make2(makeInteger(has_final_sort), makeInteger(extra->limit_needed));
 
     /*
+     * Estimate the cost of performing the final sort and the LIMIT
+     * restriction remotely. Start from the estimate for the remote query
+     * without the LIMIT (the ordered path if there is a final sort, the path
+     * of the input relation otherwise) and apply the limit to it, as a local
+     * Limit node over that path would. ClickHouse stops at the limit instead
+     * of sending rows for Postgres to discard, so make the run cost a little
+     * lower than that of the local Limit to ensure that the remote one is
+     * preferred.
+     *
+     * The cost must not be negative. The planner multiplies the cost of a
+     * path by the number of times it expects to run it, so a negative cost
+     * makes it re-run this query for every outer row of a nested loop.
+     */
+    if (has_final_sort) {
+        estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0.1);
+    } else {
+        rows         = ifpinfo->rows;
+        startup_cost = ifpinfo->startup_cost;
+        total_cost   = ifpinfo->total_cost;
+    }
+    adjust_limit_rows_costs(
+        &rows, &startup_cost, &total_cost, extra->offset_est, extra->count_est
+    );
+    total_cost -= (total_cost - startup_cost) * 0.05;
+
+    /*
      * Create foreign final path; this gets rid of a no-longer-needed outer
      * plan (if any), which makes the EXPLAIN output look cleaner
      */
@@ -3823,12 +3853,12 @@ add_foreign_final_paths(
         root,
         input_rel,
         root->upper_targets[UPPERREL_FINAL],
-        1,
+        rows,
 #if PG_VERSION_NUM >= 180000
         0,
 #endif
-        0,
-        -10,
+        startup_cost,
+        total_cost,
         pathkeys,
         NULL, /* no extra plan */
 #if PG_VERSION_NUM >= 170000
