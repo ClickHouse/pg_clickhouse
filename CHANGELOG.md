@@ -29,6 +29,9 @@ All notable changes to this project will be documented in this file. It uses the
     for the PR ([#470])!
 *   Added support for ClickHouse [DataLakeCatalog] databases to
     `IMPORT FOREIGN SCHEMA`, including Iceberg REST catalogs ([#408]).
+*   Added support for the ClickHouse `Int512`, `UInt512`, `Decimal512`, and
+    `MultiPoint` data types, `QBit` of `Int8`, and the `QBit` stride argument
+    ([#612]).
 
 ### 🐞 Bug Fixes
 
@@ -55,6 +58,11 @@ All notable changes to this project will be documented in this file. It uses the
     ClickHouse. When Postgres rewrites `LEFT JOIN ... IS NULL` as an anti
     join, pg_clickhouse keeps `WHERE` filters after the join so matching
     rows do not appear unmatched ([#494]).
+*   Fixed a crash of the backend when reading a `Map` or an `Array` of
+    `Tuple`s that is itself a field of a `Tuple`, such as a `Map` of `Map`s or
+    a `Nested` inside a `Nested`, and an invalid memory read when inserting a
+    multi-dimensional array into a one-dimensional `Array` column
+    ([#612]).
 *   Fixed a potential symbol conflict with postgres_fdw ([#489]).
 
 ### 🚀 Distribution
@@ -86,6 +94,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#347 Fix pushdown of EXISTS and NOT EXISTS"
   [#494]: https://github.com/ClickHouse/pg_clickhouse/pull/494
     "ClickHouse/pg_clickhouse#494 Split SEMI and ANTI join pushdown"
+  [#612]: https://github.com/ClickHouse/pg_clickhouse/pull/612
+    "ClickHouse/pg_clickhouse#612 Update pg-clickhouse-c for the fixes of nested containers"
   [#489]: https://github.com/ClickHouse/pg_clickhouse/pull/489
     "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
 

@@ -1243,6 +1243,7 @@ conversion rules.
 | Decimal64(S)                 | numeric(18,S)               | xid8, oid8                                |                                                      |
 | Decimal128(S)                | numeric(38,S)               | xid8, oid8                                |                                                      |
 | Decimal256(S)                | numeric(76,S)               | xid8, oid8                                |                                                      |
+| Decimal512(S)                | numeric(153,S)              | xid8, oid8                                |                                                      |
 | Enum8                        | text                        | bytea; input-compatible types             | Decodes label; PG enums with matching labels qualify |
 | Enum16                       | text                        | bytea; input-compatible types             | Decodes label; PG enums with matching labels qualify |
 | FixedString(N)               | text                        | bytea; input-compatible types             | Only bytea keeps trailing NULs                       |
@@ -1256,6 +1257,7 @@ conversion rules.
 | Int64                        | bigint                      |                                           |                                                      |
 | Int128                       | numeric(39,0)               | xid8, oid8                                |                                                      |
 | Int256                       | numeric(77,0)               | xid8, oid8                                |                                                      |
+| Int512                       | numeric(154,0)              | xid8, oid8                                |                                                      |
 | IntervalDay                  | interval                    | smallint, integer, bigint                 | Integers receive unit counts                         |
 | IntervalHour                 | interval                    | smallint, integer, bigint                 | Integers receive unit counts                         |
 | IntervalMicrosecond          | interval                    | smallint, integer, bigint                 | Integers receive unit counts                         |
@@ -1272,12 +1274,13 @@ conversion rules.
 | LowCardinality(T)            | T                           |                                           |                                                      |
 | Map(K,V)                     | text[][]                    | composite[], T[][], text                  | One row of text items per pair                       |
 | MultiLineString              | path[]                      |                                           |                                                      |
+| MultiPoint                   | point[]                     |                                           |                                                      |
 | MultiPolygon                 | polygon[][]                 |                                           |                                                      |
 | Nested(...)                  | text[][]                    | composite[], T[][], text                  | One row of text items per nested row                 |
 | Nullable(T)                  | T                           |                                           | Column imports without NOT NULL                      |
 | Point                        | point                       |                                           |                                                      |
 | Polygon                      | polygon[]                   |                                           |                                                      |
-| QBit(T,N)                    | T[]                         |                                           | Transposes N elements to and from bit planes         |
+| QBit(T,N[,S])                | T[]                         |                                           | Stores each group of S elements as bit planes        |
 | Ring                         | polygon                     | lseg                                      | lseg requires two points                             |
 | SimpleAggregateFunction(f,T) | T                           |                                           | Stores values as T                                   |
 | String                       | text                        | bytea; input-compatible types             | bytea keeps raw bytes                                |
@@ -1290,6 +1293,7 @@ conversion rules.
 | UInt64                       | numeric(20,0)               | xid8, oid8                                |                                                      |
 | UInt128                      | numeric(39,0)               | xid8, oid8                                |                                                      |
 | UInt256                      | numeric(78,0)               | xid8, oid8                                |                                                      |
+| UInt512                      | numeric(155,0)              | xid8, oid8                                |                                                      |
 | UUID                         | uuid                        |                                           |                                                      |
 <!-- TYPE-TABLE-END -->
 
