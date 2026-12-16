@@ -58,7 +58,13 @@ jobs:
   optimized:
     name: ⚡ Optimized
     uses: ./.github/workflows/optimized.yml
-    with: { pg: '["14"]' }
+    with:
+      pg: >-
+        [
+          {"version": 14, "arch": "amd64"}, {"version": 14, "arch": "arm64"},
+          {"version": 15, "arch": "amd64"}, {"version": 15, "arch": "arm64"},
+          {"version": 16, "arch": "amd64"}, {"version": 16, "arch": "arm64"}
+        ]
 
   coverage:
     name: 📊 Coverage
