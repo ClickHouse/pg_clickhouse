@@ -82,6 +82,10 @@ All notable changes to this project will be documented in this file. It uses the
     foreign server they name, in addition to `EXECUTE` on the function. Run
     `GRANT USAGE ON FOREIGN SERVER` for roles that call them on a server they
     do not own ([#608]).
+*   Fixed wrong results from clauses that were dropped or misread when pushed
+    down. `FETCH FIRST ... WITH TIES`, a `NULL` or negative `LIMIT` or
+    `OFFSET`, window frames with `EXCLUDE`, and filters on a window function
+    in a subquery, such as `WHERE rn <= 1`, now run in Postgres ([#610]).
 *   Fixed a potential symbol conflict with postgres_fdw ([#489]).
 *   Fixed the planner cost of a pushed-down `LIMIT`, which was negative. It
     made Postgres re-run a ClickHouse subquery such as
@@ -138,6 +142,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#509 Restore PostgreSQL error handling after parsing a port"
   [#608]: https://github.com/ClickHouse/pg_clickhouse/pull/608
     "ClickHouse/pg_clickhouse#608 Require USAGE on the foreign server in clickhouse_query() and friends"
+  [#610]: https://github.com/ClickHouse/pg_clickhouse/pull/610
+    "ClickHouse/pg_clickhouse#610 Keep in Postgres the LIMIT and window clauses that ClickHouse reads differently"
   [#489]: https://github.com/ClickHouse/pg_clickhouse/pull/489
     "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
   [#506]: https://github.com/ClickHouse/pg_clickhouse/pull/506
