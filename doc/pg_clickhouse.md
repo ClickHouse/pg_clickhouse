@@ -1810,7 +1810,7 @@ current user's user mapping:
 
 Reads the version from the native-protocol connection handshake, or over HTTP
 from a single `SELECT version()` query, and caches it for the life of the
-connection.
+connection. The calling role needs the `USAGE` privilege on the server.
 
 #### `clickhouse_query`
 
@@ -1835,10 +1835,12 @@ such as DDL, have nothing to declare; run them with
 [`clickhouse_perform`](#clickhouse_perform) instead.
 
 No role has `EXECUTE` access by default; `GRANT` to a role to allow it to use
-the function.
+the function. The role also needs the `USAGE` privilege on each server it
+names:
 
 ```sql
 GRANT EXECUTE ON FUNCTION clickhouse_query(text, text) TO ch_admin;
+GRANT USAGE ON FOREIGN SERVER server TO ch_admin;
 ```
 
 #### `clickhouse_perform`
@@ -1858,10 +1860,12 @@ resolves the server the same way `clickhouse_query` does, reusing its
 
 As a procedure it must be invoked with [CALL], not `SELECT`, and it returns no
 rows. No role has `EXECUTE` access by default; `GRANT` to a role to allow it
-to use the procedure.
+to use the procedure. The role also needs the `USAGE` privilege on each server
+it names:
 
 ```sql
 GRANT EXECUTE ON PROCEDURE clickhouse_perform(text, text) TO ch_admin;
+GRANT USAGE ON FOREIGN SERVER server TO ch_admin;
 ```
 
 ### Pushdown Functions

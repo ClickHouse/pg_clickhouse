@@ -8,6 +8,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_class_d.h"
+#include "catalog/pg_foreign_server.h"
 #include "commands/defrem.h"
 #include "executor/instrument.h"
 #include "foreign/fdwapi.h"
@@ -25,6 +26,7 @@
 #include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
+#include "utils/acl.h"
 #include "utils/lsyscache.h"
 #include "utils/palloc.h"
 #include "utils/partcache.h"
@@ -392,13 +394,37 @@ merge_fdw_options(
 );
 
 /*
+ * Look up the foreign server a SQL function was given by name. The function
+ * connects to it with the caller's user mapping, so the caller needs USAGE on
+ * the server, as dblink requires for a server name.
+ */
+static ForeignServer*
+get_usable_server(const char* servername) {
+    ForeignServer* server = GetForeignServerByName(servername, false);
+    AclResult aclresult;
+
+#if PG_VERSION_NUM >= 160000
+    aclresult = object_aclcheck(
+        ForeignServerRelationId, server->serverid, GetUserId(), ACL_USAGE
+    );
+#else
+    aclresult = pg_foreign_server_aclcheck(server->serverid, GetUserId(), ACL_USAGE);
+#endif
+    if (aclresult != ACLCHECK_OK) {
+        aclcheck_error(aclresult, OBJECT_FOREIGN_SERVER, server->servername);
+    }
+
+    return server;
+}
+
+/*
  * Report the ClickHouse server version for a foreign server as
  * "major.minor.patch", connecting if necessary.
  */
 Datum
 clickhouse_server_version(PG_FUNCTION_ARGS) {
     char* servername      = text_to_cstring(PG_GETARG_TEXT_P(0));
-    ForeignServer* server = GetForeignServerByName(servername, false);
+    ForeignServer* server = get_usable_server(servername);
     UserMapping* user     = GetUserMapping(GetUserId(), server->serverid);
     ch_server_version v   = chfdw_get_server_version(user);
 
@@ -477,7 +503,7 @@ clickhouse_query(PG_FUNCTION_ARGS) {
     MemoryContextSwitchTo(oldcontext);
 
     /* resolve mappings, borrow a cached scan connection to run query */
-    server = GetForeignServerByName(server_name, false);
+    server = get_usable_server(server_name);
     user   = GetUserMapping(GetUserId(), server->serverid);
     sconn  = chfdw_get_scan_connection(user);
 
@@ -557,7 +583,7 @@ clickhouse_perform(PG_FUNCTION_ARGS) {
 
     server_name = text_to_cstring(PG_GETARG_TEXT_P(0));
     sql         = text_to_cstring(PG_GETARG_TEXT_P(1));
-    server      = GetForeignServerByName(server_name, false);
+    server      = get_usable_server(server_name);
     user        = GetUserMapping(GetUserId(), server->serverid);
     sconn       = chfdw_get_scan_connection(user);
 

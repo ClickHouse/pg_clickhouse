@@ -72,6 +72,11 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed a crash of the backend on Postgres 14, 15, and 16 when an error
     followed the parsing of a `port` option, such as a failed connection to a
     server with that option ([#509]).
+*   `clickhouse_query()`, `clickhouse_perform()`, and
+    `clickhouse_server_version()` now require the `USAGE` privilege on the
+    foreign server they name, in addition to `EXECUTE` on the function. Run
+    `GRANT USAGE ON FOREIGN SERVER` for roles that call them on a server they
+    do not own ([#608]).
 *   Fixed a potential symbol conflict with postgres_fdw ([#489]).
 *   Fixed the planner cost of a pushed-down `LIMIT`, which was negative. It
     made Postgres re-run a ClickHouse subquery such as
@@ -120,6 +125,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#566 Fix a crash with regr_*() aggregates in a subquery"
   [#509]: https://github.com/ClickHouse/pg_clickhouse/pull/509
     "ClickHouse/pg_clickhouse#509 Restore PostgreSQL error handling after parsing a port"
+  [#608]: https://github.com/ClickHouse/pg_clickhouse/pull/608
+    "ClickHouse/pg_clickhouse#608 Require USAGE on the foreign server in clickhouse_query() and friends"
   [#489]: https://github.com/ClickHouse/pg_clickhouse/pull/489
     "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
   [#506]: https://github.com/ClickHouse/pg_clickhouse/pull/506
