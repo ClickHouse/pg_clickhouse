@@ -28,6 +28,9 @@ jobs:
     env:
       PGUSER: postgres
       PGPORT: 55432
+      # Where a Postgres built from source puts its socket; packaged clients
+      # such as SQLsmith look elsewhere by default.
+      PGHOST: /tmp
     steps:
       - name: Checkout the Repository
         uses: actions/checkout@v7

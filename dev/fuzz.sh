@@ -30,9 +30,16 @@ setup() {
 run() {
     queries=$1 seed=${2:-$(date +%s)}
     echo "seed: $seed"
+    out=$(mktemp)
+    status=0
     # libpq takes host and port from the environment
     sqlsmith --target="dbname=fuzz user=fuzzer" --exclude-catalog \
-        --max-queries="$queries" --seed="$seed" --verbose 2>&1 | tail -n 60
+        --max-queries="$queries" --seed="$seed" --verbose > "$out" 2>&1 ||
+        status=$?
+    # The end of the output has the error counts and the statistics
+    tail -n 60 "$out"
+    rm -f "$out"
+    [ "$status" -eq 0 ] || die "sqlsmith exited with status $status"
 }
 
 [ $# -ge 1 ] || die "usage: $0 setup|run ..."
