@@ -244,28 +244,31 @@ parse_port(DefElem* def) {
     }
     return port;
 #else
+    /* volatile: assigned inside PG_TRY, read after PG_END_TRY */
+    volatile int32 port = 0;
+
+    /*
+     * Leave the block only through PG_END_TRY, which restores the exception
+     * stack. A return from inside it would leave the stack pointing at this
+     * frame, and the next error would jump into it.
+     */
     PG_TRY();
-    {
-        int32 port = pg_strtoint32(defGetString(def));
-        if (port < 1 || port > 65535) {
-            ereport(
-                ERROR,
-                errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                errmsg("%s must be an integer between 1 and 65535", def->defname)
-            );
-        }
-        return port;
-    }
+    { port = pg_strtoint32(defGetString(def)); }
     PG_CATCH();
     {
         FlushErrorState();
+        port = 0;
+    }
+    PG_END_TRY();
+
+    if (port < 1 || port > 65535) {
         ereport(
             ERROR,
             errcode(ERRCODE_INVALID_PARAMETER_VALUE),
             errmsg("%s must be an integer between 1 and 65535", def->defname)
         );
     }
-    PG_END_TRY();
+    return port;
 #endif
 }
 

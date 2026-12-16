@@ -307,6 +307,18 @@ ERROR:  port must be an integer between 1 and 65535
 CREATE SERVER http_port_bad FOREIGN DATA WRAPPER clickhouse_fdw
     OPTIONS(dbname 'engine_args_test', driver 'http', port '65536');
 ERROR:  port must be an integer between 1 and 65535
+/* An error after a valid port must be reported as it is. */
+CREATE SERVER http_port_bad FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'engine_args_test', port '8123', driver 'bogus');
+ERROR:  invalid value for option "driver": "bogus"
+HINT:  Valid values are: binary, http.
+CREATE SERVER binary_port_closed FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(host '127.0.0.1', port '1', driver 'binary');
+CREATE USER MAPPING FOR PUBLIC SERVER binary_port_closed;
+SELECT clickhouse_server_version('binary_port_closed');
+ERROR:  pg_clickhouse: connect(127.0.0.1:1): Connection refused
+DROP SERVER binary_port_closed CASCADE;
+NOTICE:  drop cascades to user mapping for public on server binary_port_closed
 DROP SERVER engine_args_svr CASCADE;
 NOTICE:  drop cascades to 19 other objects
 DETAIL:  drop cascades to foreign table engine_args_test.dr_evil
