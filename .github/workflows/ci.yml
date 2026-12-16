@@ -52,6 +52,14 @@ jobs:
     uses: ./.github/workflows/clickhouse.yml
     with: { ch: "${{ needs.lanes.outputs.ch }}" }
 
+  # The other lanes compile without optimization to measure coverage. This one
+  # compiles the way users do, where a stale pointer or an uninitialized
+  # variable behaves differently, on the oldest supported Postgres.
+  optimized:
+    name: ⚡ Optimized
+    uses: ./.github/workflows/optimized.yml
+    with: { pg: '["14"]' }
+
   coverage:
     name: 📊 Coverage
     needs: [lanes, postgres, clickhouse]
