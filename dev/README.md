@@ -11,6 +11,7 @@ development of pg_clickhouse.
     `break`, or `continue` leaving a `PG_TRY` body
 *   `README.md`: This file
 *   `runch`: [Run Local ClickHouse Server](#run-local-clickhouse-server)
+*   `sanitizers.sh`: [Test with Sanitizers](#test-with-sanitizers)
 *   [`tpch`]: [TPC-H Benchmark Scripts](./tpch/README.md)
 *   `type_table.awk`: [Data Type Table](#data-type-table)
 
@@ -84,6 +85,37 @@ make installcheck TESTS=test/sql/import_lake.sql
 ./dev/runch stop
 ```
 
+## Test with Sanitizers
+
+Use `sanitizers.sh` to run the tests on a Postgres built from source with
+assertions and [AddressSanitizer]. PGXS compiles pg_clickhouse with the flags
+of the Postgres it builds against, so the extension gets the same checks, and
+`COPT` adds [UndefinedBehaviorSanitizer] for pg_clickhouse alone: Postgres has
+undefined behavior of its own that it lives with. An invalid memory access,
+undefined behavior, or a failed `Assert()` then stops the backend at the
+faulty line with a report, also where a regular build would return a result.
+On Postgres 18 and later the cluster also copies every parse and plan tree,
+and writes it out and reads it back, which finds trees that the plan cache or
+a parallel worker would get wrong. The `🧼 Sanitizers` CI job runs these
+steps:
+
+```sh
+dev/sanitizers.sh build "$(dev/sanitizers.sh tag 19)" ~/pgsan
+mkdir /tmp/sanitizers
+export $(dev/sanitizers.sh env /tmp/sanitizers)
+export PG_CONFIG=~/pgsan/bin/pg_config PGUSER=postgres PGPORT=55432
+dev/sanitizers.sh start ~/pgsan /tmp/pgsan-data
+make install
+make installcheck
+dev/sanitizers.sh check /tmp/pgsan-data /tmp/sanitizers
+```
+
+Building Postgres requires `bison`, `flex`, and the development packages of
+`readline`, `zlib`, `openssl`, and `icu`. The tests also need the [re2] and
+[vector] extensions installed in `~/pgsan`. The `check` command prints the
+sanitizer reports from `/tmp/sanitizers` and from the server log, and the
+failed assertions, and fails if it finds any.
+
 ## Data Type Table
 
 Run `make type-table` to regenerate the data type table in
@@ -119,3 +151,7 @@ The `compile_commands.json` target determines which to use.
   [Docker image]: https://hub.docker.com/r/clickhouse/clickhouse-server
     "clickhouse/clickhouse-server on DockerHub"
   [Bear]: https://github.com/rizsotto/Bear "Bear generates a compilation database for Clang tooling"
+  [AddressSanitizer]: https://github.com/google/sanitizers/wiki/AddressSanitizer
+  [UndefinedBehaviorSanitizer]: https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html
+  [re2]: https://pgxn.org/dist/re2/ "re2 on PGXN"
+  [vector]: https://pgxn.org/dist/vector/ "vector on PGXN"

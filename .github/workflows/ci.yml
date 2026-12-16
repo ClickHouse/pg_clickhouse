@@ -52,6 +52,13 @@ jobs:
     uses: ./.github/workflows/clickhouse.yml
     with: { ch: "${{ needs.lanes.outputs.ch }}" }
 
+  # The oldest and the newest supported Postgres: between them they compile
+  # every version-specific branch.
+  sanitizers:
+    name: 🧼 Sanitizers
+    uses: ./.github/workflows/sanitizers.yml
+    with: { pg: '["14", "19"]' }
+
   coverage:
     name: 📊 Coverage
     needs: [lanes, postgres, clickhouse]
