@@ -5,6 +5,7 @@ development of pg_clickhouse.
 
 *   `bear.json`: [Bear Configuration](#bear-configuration)
 *   `bear.yml`: [Bear Configuration](#bear-configuration)
+*   `check_pg_try.awk`: [PG_TRY Check](#pg_try-check)
 *   `choci`: [Run Docker ClickHouse Server](#run-docker-clickhouse-server)
 *   `configs`: Configuration files for `choci` and `runch`
 *   `README.md`: This file
@@ -90,6 +91,22 @@ Run `make type-table` to regenerate the data type table in
 ```sh
 make type-table
 ```
+
+## PG_TRY Check
+
+`check_pg_try.awk` reports a `return` or `goto` inside the body of a `PG_TRY`
+block. `make lint` runs it on the C files:
+
+```sh
+dev/check_pg_try.awk src/*.c src/*/*.c src/*/*.h
+```
+
+`PG_TRY` points the exception stack of Postgres at a buffer in the current
+stack frame, and only `PG_CATCH`, `PG_FINALLY`, or `PG_END_TRY` set it back.
+A function that leaves the block any other way keeps the stack pointing at a
+frame that is gone, and the next error jumps into it. The compiler accepts
+it, and the tests can pass: whether it crashes depends on what the dead frame
+holds by then, which varies with the compiler, its flags, and the platform.
 
 ## Bear Configuration
 
