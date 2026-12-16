@@ -45,7 +45,7 @@ target "pg_clickhouse" {
   dockerfile = "dist/pg.Dockerfile"
   args = {
     PG_MAJOR = "${pgv}"
-    BASE = "postgres:${base_version("${pgv}")}-${os_name}"
+    BASE = "mirror.gcr.io/library/postgres:${base_version("${pgv}")}-${os_name}"
   }
   tags = [
     "${registry}/pg_clickhouse:${pgv}",
