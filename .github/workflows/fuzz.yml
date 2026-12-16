@@ -1,0 +1,27 @@
+name: 🎲 Fuzz
+on:
+  schedule:
+    - cron: "0 3 * * 1" # Mondays at 03:00
+  workflow_dispatch:
+    inputs:
+      queries: { description: Number of generated queries, default: "100000" }
+      seed: { description: Seed to repeat a run with, random if empty, default: "" }
+  # A change to the fuzzing itself gets a short run
+  pull_request:
+    paths:
+      - .github/workflows/fuzz.yml
+      - .github/workflows/sanitizers.yml
+      - dev/fuzz.sh
+      - dev/sanitizers.sh
+      - test/fuzz/**
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: 🎲 Fuzz
+    uses: ./.github/workflows/sanitizers.yml
+    with:
+      pg: '["19"]'
+      fuzz: ${{ github.event_name == 'pull_request' && '20000' || inputs.queries || '100000' }}
+      seed: ${{ inputs.seed }}

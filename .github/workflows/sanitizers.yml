@@ -6,6 +6,14 @@ on:
         type: string
         required: true
         description: JSON list of Postgres major versions
+      fuzz:
+        type: string
+        default: "0"
+        description: Number of SQLsmith queries to run after the tests
+      seed:
+        type: string
+        default: ""
+        description: SQLsmith seed, random if empty
 permissions:
   contents: read
 
@@ -82,6 +90,20 @@ jobs:
       - name: Show Diffs
         if: failure() && steps.test.outcome == 'failure'
         run: find . -name regression.diffs -exec cat {} +
+      - name: Install SQLsmith
+        if: inputs.fuzz != '0'
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends sqlsmith
+      - name: Fuzz
+        if: inputs.fuzz != '0'
+        env:
+          QUERIES: ${{ inputs.fuzz }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          dev/fuzz.sh setup
+          dev/fuzz.sh run "$QUERIES" $SEED
       - name: Check for Reports
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         run: dev/sanitizers.sh check "$PGDATA" "$SANITIZER_REPORTS"
