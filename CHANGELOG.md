@@ -32,6 +32,10 @@ All notable changes to this project will be documented in this file. It uses the
 *   Added support for the ClickHouse `Int512`, `UInt512`, `Decimal512`, and
     `MultiPoint` data types, `QBit` of `Int8`, and the `QBit` stride argument
     ([#612]).
+*   Reduced the CPU time spent on each row fetched from ClickHouse by a factor of
+    1.7 to 8, depending on the columns. A scan no longer builds a tuple with
+    every column of the foreign table for each row, and it reads the clock
+    only for `EXPLAIN (ANALYZE)` ([#507]).
 
 ### 🐞 Bug Fixes
 
@@ -95,6 +99,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#477 Run more text and rounding functions in ClickHouse"
   [#479]: https://github.com/ClickHouse/pg_clickhouse/pull/479
     "ClickHouse/pg_clickhouse#479 Run more math, text, and encoding functions in ClickHouse"
+  [#507]: https://github.com/ClickHouse/pg_clickhouse/pull/507
+    "ClickHouse/pg_clickhouse#507 Fetch rows without forming a heap tuple or reading the clock"
   [#483]: https://github.com/ClickHouse/pg_clickhouse/pull/483
     "ClickHouse/pg_clickhouse#483 Fix date subtraction in ClickHouse"
   [#478]: https://github.com/ClickHouse/pg_clickhouse/pull/478

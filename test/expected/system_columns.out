@@ -1,0 +1,168 @@
+-- A scan stores each row in its slot as a virtual tuple, which has no system
+-- columns, and forms a heap tuple only for a query that reads them. Check
+-- both kinds of scan with both drivers.
+CREATE SERVER system_columns_admin FOREIGN DATA WRAPPER clickhouse_fdw;
+CREATE USER MAPPING FOR CURRENT_USER SERVER system_columns_admin;
+CALL clickhouse_perform('system_columns_admin', 'DROP DATABASE IF EXISTS system_columns_test');
+CALL clickhouse_perform('system_columns_admin', 'CREATE DATABASE system_columns_test');
+CALL clickhouse_perform('system_columns_admin', 'CREATE TABLE system_columns_test.t
+	(a Int32, b Nullable(String), c Float64, d Array(Int32)) ENGINE = MergeTree ORDER BY a;
+');
+CALL clickhouse_perform('system_columns_admin', $$INSERT INTO system_columns_test.t VALUES
+	(1, 'one', 1.5, [1]), (2, NULL, 2.5, []), (3, 'three', 3.5, [3, 33, 333])
+$$);
+CREATE SERVER system_columns_bin FOREIGN DATA WRAPPER clickhouse_fdw OPTIONS(dbname 'system_columns_test', driver 'binary');
+CREATE USER MAPPING FOR CURRENT_USER SERVER system_columns_bin;
+CREATE SERVER system_columns_http FOREIGN DATA WRAPPER clickhouse_fdw OPTIONS(dbname 'system_columns_test', driver 'http');
+CREATE USER MAPPING FOR CURRENT_USER SERVER system_columns_http;
+CREATE FOREIGN TABLE t_bin (a int NOT NULL, b text, c float8 NOT NULL, d int[] NOT NULL)
+	SERVER system_columns_bin OPTIONS (table_name 't');
+CREATE FOREIGN TABLE t_http (a int NOT NULL, b text, c float8 NOT NULL, d int[] NOT NULL)
+	SERVER system_columns_http OPTIONS (table_name 't');
+-- No system columns: all columns, some of the columns, the whole row.
+SELECT * FROM t_bin ORDER BY a;
+ a |   b   |  c  |     d      
+---+-------+-----+------------
+ 1 | one   | 1.5 | {1}
+ 2 |       | 2.5 | {}
+ 3 | three | 3.5 | {3,33,333}
+(3 rows)
+
+SELECT * FROM t_http ORDER BY a;
+ a |   b   |  c  |     d      
+---+-------+-----+------------
+ 1 | one   | 1.5 | {1}
+ 2 |       | 2.5 | {}
+ 3 | three | 3.5 | {3,33,333}
+(3 rows)
+
+SELECT d, b FROM t_bin ORDER BY a;
+     d      |   b   
+------------+-------
+ {1}        | one
+ {}         | 
+ {3,33,333} | three
+(3 rows)
+
+SELECT d, b FROM t_http ORDER BY a;
+     d      |   b   
+------------+-------
+ {1}        | one
+ {}         | 
+ {3,33,333} | three
+(3 rows)
+
+SELECT t_bin FROM t_bin ORDER BY a;
+           t_bin            
+----------------------------
+ (1,one,1.5,{1})
+ (2,,2.5,{})
+ (3,three,3.5,"{3,33,333}")
+(3 rows)
+
+SELECT t_http FROM t_http ORDER BY a;
+           t_http           
+----------------------------
+ (1,one,1.5,{1})
+ (2,,2.5,{})
+ (3,three,3.5,"{3,33,333}")
+(3 rows)
+
+-- A filter and a join that run in Postgres read the rows from the slot.
+SELECT a, b FROM t_bin WHERE b || random()::text IS NULL ORDER BY a;
+ a | b 
+---+---
+ 2 | 
+(1 row)
+
+SELECT a, b FROM t_http WHERE b || random()::text IS NULL ORDER BY a;
+ a | b 
+---+---
+ 2 | 
+(1 row)
+
+SELECT x.a, x.b, y.d FROM t_bin x JOIN t_http y ON x.a = y.a ORDER BY x.a;
+ a |   b   |     d      
+---+-------+------------
+ 1 | one   | {1}
+ 2 |       | {}
+ 3 | three | {3,33,333}
+(3 rows)
+
+-- tableoid is filled in by the executor.
+SELECT tableoid::regclass, a FROM t_bin ORDER BY a;
+ tableoid | a 
+----------+---
+ t_bin    | 1
+ t_bin    | 2
+ t_bin    | 3
+(3 rows)
+
+SELECT tableoid::regclass, a FROM t_http ORDER BY a;
+ tableoid | a 
+----------+---
+ t_http   | 1
+ t_http   | 2
+ t_http   | 3
+(3 rows)
+
+-- The other system columns are zero, as there is nothing to return for them.
+SELECT xmin, xmax, cmin, cmax, tableoid::regclass, a, b, d FROM t_bin ORDER BY a;
+ xmin | xmax | cmin | cmax | tableoid | a |   b   |     d      
+------+------+------+------+----------+---+-------+------------
+    0 |    0 |    0 |    0 | t_bin    | 1 | one   | {1}
+    0 |    0 |    0 |    0 | t_bin    | 2 |       | {}
+    0 |    0 |    0 |    0 | t_bin    | 3 | three | {3,33,333}
+(3 rows)
+
+SELECT xmin, xmax, cmin, cmax, tableoid::regclass, a, b, d FROM t_http ORDER BY a;
+ xmin | xmax | cmin | cmax | tableoid | a |   b   |     d      
+------+------+------+------+----------+---+-------+------------
+    0 |    0 |    0 |    0 | t_http   | 1 | one   | {1}
+    0 |    0 |    0 |    0 | t_http   | 2 |       | {}
+    0 |    0 |    0 |    0 | t_http   | 3 | three | {3,33,333}
+(3 rows)
+
+SELECT xmin, d FROM t_bin ORDER BY a;
+ xmin |     d      
+------+------------
+    0 | {1}
+    0 | {}
+    0 | {3,33,333}
+(3 rows)
+
+SELECT xmin, d FROM t_http ORDER BY a;
+ xmin |     d      
+------+------------
+    0 | {1}
+    0 | {}
+    0 | {3,33,333}
+(3 rows)
+
+SELECT xmin, t_bin FROM t_bin WHERE b IS NULL;
+ xmin |    t_bin    
+------+-------------
+    0 | (2,,2.5,{})
+(1 row)
+
+SELECT xmin, t_http FROM t_http WHERE b IS NULL;
+ xmin |   t_http    
+------+-------------
+    0 | (2,,2.5,{})
+(1 row)
+
+-- Except for ctid, which is not supported.
+SELECT ctid, a FROM t_bin;
+ERROR:  clickhouse does not support system columns
+SELECT ctid, a FROM t_http;
+ERROR:  clickhouse does not support system columns
+-- Cleanup
+CALL clickhouse_perform('system_columns_admin', 'DROP DATABASE system_columns_test');
+DROP USER MAPPING FOR CURRENT_USER SERVER system_columns_bin;
+DROP SERVER system_columns_bin CASCADE;
+NOTICE:  drop cascades to foreign table t_bin
+DROP USER MAPPING FOR CURRENT_USER SERVER system_columns_http;
+DROP SERVER system_columns_http CASCADE;
+NOTICE:  drop cascades to foreign table t_http
+DROP USER MAPPING FOR CURRENT_USER SERVER system_columns_admin;
+DROP SERVER system_columns_admin CASCADE;

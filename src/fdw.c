@@ -9,6 +9,7 @@
 
 #include "catalog/pg_class_d.h"
 #include "commands/defrem.h"
+#include "executor/instrument.h"
 #include "foreign/fdwapi.h"
 #include "funcapi.h"
 #include "miscadmin.h"
@@ -129,7 +130,6 @@ typedef struct ChFdwScanState {
 
     /* working memory contexts */
     MemoryContext batch_cxt; /* context holding current batch of tuples */
-    MemoryContext temp_cxt;  /* context for per-tuple temporary data */
 
     bool is_streaming; /* true when using HTTP streaming */
 } ChFdwScanState;
@@ -572,8 +572,8 @@ clickhouse_perform(PG_FUNCTION_ARGS) {
 /* calculate difference */
 double
 time_diff(struct timeval* prior, struct timeval* latter) {
-    double x = (double)(latter->tv_usec - prior->tv_usec) / 1000.0L +
-               (double)(latter->tv_sec - prior->tv_sec) * 1000.0L;
+    double x = (double)(latter->tv_usec - prior->tv_usec) / 1000.0 +
+               (double)(latter->tv_sec - prior->tv_sec) * 1000.0;
 
     return x;
 }
@@ -1189,12 +1189,9 @@ clickhouseBeginForeignScan(ForeignScanState* node, int eflags) {
         &fsstate->scan_conn.gate
     );
 
-    /* Create contexts for batches of tuples and per-tuple temp workspace. */
+    /* Create the context for batches of tuples. */
     fsstate->batch_cxt = AllocSetContextCreate(
         estate->es_query_cxt, "pg_clickhouse tuple data", ALLOCSET_DEFAULT_SIZES
-    );
-    fsstate->temp_cxt = AllocSetContextCreate(
-        estate->es_query_cxt, "pg_clickhouse temporary data", ALLOCSET_SMALL_SIZES
     );
 
     /*
@@ -1229,87 +1226,57 @@ clickhouseBeginForeignScan(ForeignScanState* node, int eflags) {
 }
 
 /*
- * Create a tuple from the specified row of the PGresult.
+ * Fill slot directly so PostgreSQL can read values without unpacking a heap
+ * tuple. Build a heap tuple when the plan asks for system columns.
  *
- * rel is the local representation of the foreign table, attinmeta is
- * conversion data for the rel's tupdesc, and retrieved_attrs is an
- * integer list of the table column numbers present in the PGresult.
- * temp_context is a working context that can be reset after each tuple.
+ * PostgreSQL calls IterateForeignScan in a memory context it resets between
+ * rows, freeing any values allocated while fetching a row.
  */
-static HeapTuple
-fetch_tuple(ChFdwScanState* fsstate, TupleDesc tupdesc) {
-    Datum* values;
-    HeapTuple tuple  = NULL;
-    ItemPointer ctid = NULL;
-    MemoryContext oldcontext;
-    bool* nulls;
-
-    oldcontext = MemoryContextSwitchTo(fsstate->temp_cxt);
-
-    /*
-     * Create enough slots for every attribute in the tuple definition
-     * (tupdesc->natts), without regard to how many we'll actually fetch
-     * (fsstate->retrieved_attrs), because we need all the slots to create the
-     * Tuple. Those we don't fetch will simply be zeros.
-     */
-    values = (Datum*)palloc0(tupdesc->natts * sizeof(Datum));
-    nulls  = (bool*)palloc(tupdesc->natts * sizeof(bool));
-
-    /* Initialize to nulls for any columns not present in result */
-    memset(nulls, true, tupdesc->natts * sizeof(bool));
-    ChFdwScanRowContext ctx = {
-        .tupdesc         = tupdesc,
+static void
+fetch_row_into_slot(
+    ChFdwScanState* fsstate,
+    TupleTableSlot* slot,
+    bool need_heap_tuple
+) {
+    cursor_fetch_row_method fetch_fn = fsstate->scan_conn.gate.methods->fetch_row;
+    ChFdwScanRowContext ctx          = {
+        .tupdesc         = fsstate->tupdesc,
         .retrieved_attrs = fsstate->retrieved_attrs,
         .attinmeta       = fsstate->attinmeta,
         .cursor          = fsstate->ch_cursor,
-        .values          = values,
-        .nulls           = nulls,
+        .values          = slot->tts_values,
+        .nulls           = slot->tts_isnull,
     };
 
-    /* In both cases (binary and non binary), NULL means end of tuples. */
-    {
-        cursor_fetch_row_method fetch_fn = fsstate->scan_conn.gate.methods->fetch_row;
-
-        if (fsstate->is_streaming) {
-            Assert(fsstate->scan_conn.gate.methods->streaming_fetch_row != NULL);
-            fetch_fn = fsstate->scan_conn.gate.methods->streaming_fetch_row;
-        }
-
-        if (fetch_fn(&ctx) == NULL) {
-            MemoryContextSwitchTo(oldcontext);
-            MemoryContextReset(fsstate->temp_cxt);
-            return NULL;
-        }
+    if (fsstate->is_streaming) {
+        Assert(fsstate->scan_conn.gate.methods->streaming_fetch_row != NULL);
+        fetch_fn = fsstate->scan_conn.gate.methods->streaming_fetch_row;
     }
 
-    MemoryContextSwitchTo(oldcontext);
+    /* Leave columns absent from ClickHouse results as NULL. */
+    ExecClearTuple(slot);
+    memset(slot->tts_isnull, true, fsstate->tupdesc->natts * sizeof(bool));
 
-    tuple = heap_form_tuple(tupdesc, values, nulls);
-
-    /*
-     * If we have a CTID to return, install it in both t_self and t_ctid.
-     * t_self is the normal place, but if the tuple is converted to a
-     * composite Datum, t_self will be lost; setting t_ctid allows CTID to be
-     * preserved during EvalPlanQual re-evaluations (see ROW_MARK_COPY code).
-     */
-    if (ctid) {
-        tuple->t_self = tuple->t_data->t_ctid = *ctid;
+    if (fetch_fn(&ctx) == NULL) {
+        return;
     }
 
-    /*
-     * Stomp on the xmin, xmax, and cmin fields from the tuple created by
-     * heap_form_tuple. heap_form_tuple actually creates the tuple with
-     * DatumTupleFields, not HeapTupleFields, but the executor expects
-     * HeapTupleFields and will happily extract system columns on that
-     * assumption. If we don't do this then, for example, the tuple length
-     * ends up in the xmin field, which isn't what we want.
-     */
-    HeapTupleHeaderSetXmax(tuple->t_data, InvalidTransactionId);
-    HeapTupleHeaderSetXmin(tuple->t_data, InvalidTransactionId);
-    HeapTupleHeaderSetCmin(tuple->t_data, InvalidTransactionId);
+    if (need_heap_tuple) {
+        HeapTuple tuple =
+            heap_form_tuple(fsstate->tupdesc, slot->tts_values, slot->tts_isnull);
 
-    MemoryContextReset(fsstate->temp_cxt);
-    return tuple;
+        /*
+         * Clear system fields before PostgreSQL reads them. For example,
+         * heap_form_tuple puts tuple length where PostgreSQL expects xmin.
+         */
+        HeapTupleHeaderSetXmax(tuple->t_data, InvalidTransactionId);
+        HeapTupleHeaderSetXmin(tuple->t_data, InvalidTransactionId);
+        HeapTupleHeaderSetCmin(tuple->t_data, InvalidTransactionId);
+
+        ExecStoreHeapTuple(tuple, slot, false);
+    } else {
+        ExecStoreVirtualTuple(slot);
+    }
 }
 
 /*
@@ -1319,12 +1286,12 @@ fetch_tuple(ChFdwScanState* fsstate, TupleDesc tupdesc) {
  */
 static TupleTableSlot*
 clickhouseIterateForeignScan(ForeignScanState* node) {
-    HeapTuple tup;
     ChFdwScanState* fsstate = (ChFdwScanState*)node->fdw_state;
     ExprContext* econtext   = node->ss.ps.ps_ExprContext;
     int numParams           = fsstate->numParams;
     const char** values     = fsstate->param_values;
     TupleTableSlot* slot    = node->ss.ss_ScanTupleSlot;
+    bool timing = (node->ss.ps.state->es_instrument & INSTRUMENT_TIMER) != 0;
     struct timeval time1, time2;
 
     /* Allow query cancel (e.g. Ctrl+C) between tuple fetches. */
@@ -1376,19 +1343,19 @@ clickhouseIterateForeignScan(ForeignScanState* node) {
         MemoryContextSwitchTo(old);
     }
 
-    gettimeofday(&time1, NULL);
-    tup = fetch_tuple(fsstate, fsstate->tupdesc);
-    gettimeofday(&time2, NULL);
-    time_used += time_diff(&time1, &time2);
-
-    if (tup == NULL) {
-        return ExecClearTuple(slot);
+    /*
+     * Read the clock only when PostgreSQL requests timing. Clock reads can
+     * cost as much as fetching a row with few columns.
+     */
+    if (timing) {
+        gettimeofday(&time1, NULL);
+    }
+    fetch_row_into_slot(fsstate, slot, ((ForeignScan*)node->ss.ps.plan)->fsSystemCol);
+    if (timing) {
+        gettimeofday(&time2, NULL);
+        time_used += time_diff(&time1, &time2);
     }
 
-    /*
-     * Return the next tuple.
-     */
-    ExecStoreHeapTuple(tup, slot, false);
     return slot;
 }
 
