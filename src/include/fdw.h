@@ -194,6 +194,12 @@ typedef struct CHFdwRelationInfo {
     /* joinclauses contains only JOIN/ON conditions for an outer join */
     List* joinclauses; /* List of RestrictInfo */
 
+    /*
+     * All conditions of the join (List of RestrictInfo), for the paths that
+     * replace it: the planner takes the conditions without Vars from there.
+     */
+    List* restrictlist;
+
     /* Upper relation information */
     UpperRelationKind stage;
 

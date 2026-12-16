@@ -87,6 +87,9 @@ All notable changes to this project will be documented in this file. It uses the
     minutes, for example while building a hash table for a join or holding a
     cursor open. pg_clickhouse now sends `send_timeout 86400` with its
     built-in settings ([#508]).
+*   Fixed joins in ClickHouse that returned rows although a `WHERE` condition
+    without a column of the joined tables, such as `current_user = 'x'` or a
+    boolean parameter, was false. Affects Postgres 17 and later ([#565]).
 
 ### 🚀 Distribution
 
@@ -133,6 +136,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#506 Fix the negative cost of the LIMIT pushdown path"
   [#508]: https://github.com/ClickHouse/pg_clickhouse/pull/508
     "ClickHouse/pg_clickhouse#508 Send long send_timeout with the built-in settings"
+  [#565]: https://github.com/ClickHouse/pg_clickhouse/pull/565
+    "ClickHouse/pg_clickhouse#565 Apply conditions without table columns to joins in ClickHouse"
 
 ## [v0.11.1] — 2026-11-09
 

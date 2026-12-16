@@ -357,7 +357,12 @@ foreign_grouping_ok(PlannerInfo* root, RelOptInfo* grouped_rel, Node* havingQual
 static List*
 get_useful_pathkeys_for_relation(PlannerInfo* root, RelOptInfo* rel);
 static void
-add_paths_with_pathkeys_for_rel(PlannerInfo* root, RelOptInfo* rel, Path* epq_path);
+add_paths_with_pathkeys_for_rel(
+    PlannerInfo* root,
+    RelOptInfo* rel,
+    Path* epq_path,
+    List* restrictlist
+);
 static void
 add_foreign_grouping_paths(
     PlannerInfo* root,
@@ -812,7 +817,7 @@ clickhouseGetForeignPaths(PlannerInfo* root, RelOptInfo* baserel, Oid foreigntab
     );
 
     add_path(baserel, (Path*)path);
-    add_paths_with_pathkeys_for_rel(root, baserel, NULL);
+    add_paths_with_pathkeys_for_rel(root, baserel, NULL, NIL);
 }
 
 /*
@@ -2726,7 +2731,12 @@ foreign_join_ok(
 }
 
 static void
-add_paths_with_pathkeys_for_rel(PlannerInfo* root, RelOptInfo* rel, Path* epq_path) {
+add_paths_with_pathkeys_for_rel(
+    PlannerInfo* root,
+    RelOptInfo* rel,
+    Path* epq_path,
+    List* restrictlist
+) {
     List* useful_pathkeys_list = NIL; /* List of all pathkeys */
     ListCell* lc;
 
@@ -2794,7 +2804,7 @@ add_paths_with_pathkeys_for_rel(PlannerInfo* root, RelOptInfo* rel, Path* epq_pa
                     NULL,
                     sorted_epq_path,
 #if PG_VERSION_NUM >= 170000
-                    NIL,
+                    restrictlist,
 #endif
                     NIL
                 )
@@ -2955,16 +2965,25 @@ clickhouseGetForeignJoinPaths(
         NULL,
         epq_path,
 #if PG_VERSION_NUM >= 170000
-        NIL,
+
+        /*
+         * The conditions of the join: the planner applies the ones without
+         * Vars, such as "current_user = 'x'", in a Result node above the
+         * scan. Without them here it would not, and they would be lost.
+         */
+        extra->restrictlist,
 #endif
         NIL
     ); /* no fdw_private */
+
+    /* The paths for a final sort and LIMIT of this join need them too */
+    fpinfo->restrictlist = extra->restrictlist;
 
     /* Add generated path into joinrel by add_path(). */
     add_path(joinrel, (Path*)joinpath);
 
     /* Consider pathkeys for the join relation */
-    add_paths_with_pathkeys_for_rel(root, joinrel, epq_path);
+    add_paths_with_pathkeys_for_rel(root, joinrel, epq_path, extra->restrictlist);
 
     gettimeofday(&time2, NULL);
     time_used += time_diff(&time1, &time2);
@@ -3670,7 +3689,7 @@ add_foreign_ordered_paths(
         root->sort_pathkeys,
         NULL, /* no extra plan */
 #if PG_VERSION_NUM >= 170000
-        NIL,
+        IS_JOIN_REL(input_rel) ? ifpinfo->restrictlist : NIL,
 #endif
         fdw_private
     );
@@ -3855,7 +3874,7 @@ add_foreign_final_paths(
         pathkeys,
         NULL, /* no extra plan */
 #if PG_VERSION_NUM >= 170000
-        NIL,
+        IS_JOIN_REL(input_rel) ? ifpinfo->restrictlist : NIL,
 #endif
         fdw_private
     );
