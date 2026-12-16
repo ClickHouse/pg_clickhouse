@@ -1321,7 +1321,8 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         check_type = false;
     } break;
     case T_Aggref: {
-        Aggref* agg = (Aggref*)node;
+        Aggref* agg           = (Aggref*)node;
+        CustomObjectDef* cdef = NULL;
         ListCell* lc;
 
         /*
@@ -1341,8 +1342,18 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
 
         /* As usual, it must be shippable. */
         if (!chfdw_is_shippable(
-                node, agg->aggfnoid, ProcedureRelationId, fpinfo, NULL
+                node, agg->aggfnoid, ProcedureRelationId, fpinfo, &cdef
             )) {
+            return false;
+        }
+
+        /*
+         * The regr_*() aggregates need ClickHouse 26.9. Ask for the version
+         * with the user mapping of the relation: fpinfo->user is not set for
+         * an aggregate inside a subquery of a base relation.
+         */
+        if (cdef != NULL && cdef->cf_type == CF_REGR_AGG &&
+            !server_version_ge(glob_cxt->root, glob_cxt->foreignrel, 26, 9)) {
             return false;
         }
 
@@ -1405,7 +1416,8 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         }
     } break;
     case T_WindowFunc: {
-        WindowFunc* wfunc = (WindowFunc*)node;
+        WindowFunc* wfunc     = (WindowFunc*)node;
+        CustomObjectDef* cdef = NULL;
 
         /* Not safe to pushdown when not in upper relation context */
         if (!IS_UPPER_REL(glob_cxt->foreignrel)) {
@@ -1414,8 +1426,14 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
 
         /* The window function must be shippable */
         if (!chfdw_is_shippable(
-                node, wfunc->winfnoid, ProcedureRelationId, fpinfo, NULL
+                node, wfunc->winfnoid, ProcedureRelationId, fpinfo, &cdef
             )) {
+            return false;
+        }
+
+        /* The regr_*() aggregates need ClickHouse 26.9 */
+        if (cdef != NULL && cdef->cf_type == CF_REGR_AGG &&
+            !server_version_ge(glob_cxt->root, glob_cxt->foreignrel, 26, 9)) {
             return false;
         }
 

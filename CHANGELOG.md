@@ -63,6 +63,8 @@ All notable changes to this project will be documented in this file. It uses the
     a `Nested` inside a `Nested`, and an invalid memory read when inserting a
     multi-dimensional array into a one-dimensional `Array` column
     ([#612]).
+*   Fixed a crash of the backend when planning a `regr_*()` aggregate in a
+    subquery of a query on a foreign table ([#566]).
 *   Fixed a potential symbol conflict with postgres_fdw ([#489]).
 
 ### 🚀 Distribution
@@ -96,6 +98,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#494 Split SEMI and ANTI join pushdown"
   [#612]: https://github.com/ClickHouse/pg_clickhouse/pull/612
     "ClickHouse/pg_clickhouse#612 Update pg-clickhouse-c for the fixes of nested containers"
+  [#566]: https://github.com/ClickHouse/pg_clickhouse/pull/566
+    "ClickHouse/pg_clickhouse#566 Fix a crash with regr_*() aggregates in a subquery"
   [#489]: https://github.com/ClickHouse/pg_clickhouse/pull/489
     "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
 
