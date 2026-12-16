@@ -78,16 +78,16 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('window top one',        NULL, $q$SELECT * FROM (SELECT id, a, row_number() OVER (PARTITION BY a ORDER BY id) AS rn FROM t1) s WHERE rn = 1$q$, NULL),
 -- Known differences, with their issues
 ('null parameter',        '#511', $q$SELECT id FROM strs WHERE t = (SELECT max(x) FROM (VALUES (NULL::text)) v(x))$q$, NULL),
-('with ties',             '#522', $q$SELECT id, a FROM t1 ORDER BY a DESC FETCH FIRST 1 ROWS WITH TIES$q$, NULL),
+('with ties',             NULL, $q$SELECT id, a FROM t1 ORDER BY a DESC FETCH FIRST 1 ROWS WITH TIES$q$, NULL),
 ('whole row',             '#525', $q$SELECT count(t1) FROM t1$q$, NULL),
 ('join of a join',        NULL, $q$SELECT t1.id FROM t1 WHERE EXISTS (SELECT 1 FROM t2 JOIN t3 ON t3.t2_id = t2.id WHERE t2.t1_id = t1.id)$q$, NULL),
 ('distinct window',       '#528', $q$SELECT DISTINCT a, count(*) OVER (PARTITION BY a) FROM t1$q$, NULL),
-('limit all offset',      '#530', $q$SELECT id FROM t1 ORDER BY id LIMIT ALL OFFSET 4$q$, NULL),
-('negative limit',        '#530', $q$SELECT id FROM t1 ORDER BY id LIMIT -1$q$, NULL),
+('limit all offset',      NULL, $q$SELECT id FROM t1 ORDER BY id LIMIT ALL OFFSET 4$q$, NULL),
+('negative limit',        NULL, $q$SELECT id FROM t1 ORDER BY id LIMIT -1$q$, NULL),
 ('correlated count',      '#533', $q$SELECT id FROM t1 WHERE (SELECT count(*) FROM t2 WHERE t2.t1_id = t1.id) = 0$q$, NULL),
 ('sum bigint',            '#534', $q$SELECT sum(b) FROM nums$q$, NULL),
 ('percentile_disc',       '#535', $q$SELECT percentile_disc(0.4) WITHIN GROUP (ORDER BY n) FROM t2$q$, NULL),
-('window exclude',        '#536', $q$SELECT id, sum(a) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW) FROM t1$q$, NULL),
+('window exclude',        NULL, $q$SELECT id, sum(a) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW) FROM t1$q$, NULL),
 ('lag not nullable',      '#537', $q$SELECT id, lag(a) OVER (ORDER BY id), lead(s) OVER (ORDER BY id) FROM t1$q$, NULL),
 ('stddev of one row',     '#538', $q$SELECT stddev_samp(a), var_samp(a) FROM t1 WHERE id = 1$q$, NULL),
 ('bit_and of nothing',    '#538', $q$SELECT bit_and(a), bit_or(a) FROM t1 WHERE id < 0$q$, NULL),
@@ -184,16 +184,16 @@ SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORD
  window string_agg sep |       | same
  window top one        |       | same
  null parameter        | #511  | DIFFERENT
- with ties             | #522  | DIFFERENT
+ with ties             |       | same
  whole row             | #525  | ERROR
  join of a join        |       | same
  distinct window       | #528  | ERROR
- limit all offset      | #530  | ERROR
- negative limit        | #530  | DIFFERENT
+ limit all offset      |       | same
+ negative limit        |       | same
  correlated count      | #533  | DIFFERENT
  sum bigint            | #534  | DIFFERENT
  percentile_disc       | #535  | DIFFERENT
- window exclude        | #536  | DIFFERENT
+ window exclude        |       | same
  lag not nullable      | #537  | DIFFERENT
  stddev of one row     | #538  | DIFFERENT
  bit_and of nothing    | #538  | DIFFERENT
