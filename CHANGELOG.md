@@ -82,6 +82,10 @@ All notable changes to this project will be documented in this file. It uses the
     foreign server they name, in addition to `EXECUTE` on the function. Run
     `GRANT USAGE ON FOREIGN SERVER` for roles that call them on a server they
     do not own ([#608]).
+*   Fixed wrong results when a `LATERAL` subquery refers to an outer table in
+    an expression that Postgres computes at the scan of a foreign table, for
+    example on the nullable side of an outer join. The scan read a column of
+    the foreign row in place of the outer value ([#616]).
 *   Fixed a potential symbol conflict with postgres_fdw ([#489]).
 *   Fixed the planner cost of a pushed-down `LIMIT`, which was negative. It
     made Postgres re-run a ClickHouse subquery such as
@@ -138,6 +142,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#509 Restore PostgreSQL error handling after parsing a port"
   [#608]: https://github.com/ClickHouse/pg_clickhouse/pull/608
     "ClickHouse/pg_clickhouse#608 Require USAGE on the foreign server in clickhouse_query() and friends"
+  [#616]: https://github.com/ClickHouse/pg_clickhouse/pull/616
+    "ClickHouse/pg_clickhouse#616 Parameterize foreign scans that have lateral references"
   [#489]: https://github.com/ClickHouse/pg_clickhouse/pull/489
     "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
   [#506]: https://github.com/ClickHouse/pg_clickhouse/pull/506

@@ -1,0 +1,190 @@
+-- A foreign table with a lateral reference: an expression of an outer table
+-- that has to be computed at the scan of the foreign table. The scan needs
+-- the outer row as a parameter.
+CREATE SERVER lateral_reference_loopback FOREIGN DATA WRAPPER clickhouse_fdw OPTIONS(dbname 'lateral_reference_test', driver 'binary');
+CREATE USER MAPPING FOR CURRENT_USER SERVER lateral_reference_loopback;
+CREATE SERVER lateral_reference_admin FOREIGN DATA WRAPPER clickhouse_fdw;
+CREATE USER MAPPING FOR CURRENT_USER SERVER lateral_reference_admin;
+CALL clickhouse_perform('lateral_reference_admin', 'DROP DATABASE IF EXISTS lateral_reference_test');
+CALL clickhouse_perform('lateral_reference_admin', 'CREATE DATABASE lateral_reference_test');
+CALL clickhouse_perform('lateral_reference_admin', $$
+    CREATE TABLE lateral_reference_test.f (id Int32, a Int32, s String) ENGINE = MergeTree ORDER BY id
+$$);
+CALL clickhouse_perform('lateral_reference_admin', $$
+    INSERT INTO lateral_reference_test.f VALUES (1, 10, 'one'), (2, 20, 'two'), (3, 30, 'three')
+$$);
+CREATE SCHEMA lateral_reference;
+IMPORT FOREIGN SCHEMA "lateral_reference_test" FROM SERVER lateral_reference_loopback INTO lateral_reference;
+SET search_path = lateral_reference, public;
+CREATE TABLE l (id int, name text);
+INSERT INTO l VALUES (100, 'outer a'), (200, 'outer b');
+CREATE TABLE a (id int);
+INSERT INTO a VALUES (1), (2), (4);
+-- The subquery over the foreign table is on the nullable side of a join, so
+-- l.id and l.name are computed at its scan.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT l.id, s.*
+  FROM l, LATERAL (
+       SELECT a.id AS aid, sub.fid, sub.lid, sub.lname
+         FROM a LEFT JOIN (SELECT f.id AS fid, l.id AS lid, l.name AS lname FROM f) sub
+           ON a.id = sub.fid) s
+ ORDER BY 1, 2;
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
+ Sort
+   Output: l.id, a.id, f.id, (l.id), (l.name)
+   Sort Key: l.id, a.id
+   ->  Nested Loop
+         Output: l.id, a.id, f.id, (l.id), (l.name)
+         ->  Seq Scan on lateral_reference.l
+               Output: l.id, l.name
+         ->  Merge Right Join
+               Output: a.id, f.id, (l.id), (l.name)
+               Merge Cond: (f.id = a.id)
+               ->  Sort
+                     Output: f.id, (l.id), (l.name)
+                     Sort Key: f.id
+                     ->  Foreign Scan on lateral_reference.f
+                           Output: f.id, l.id, l.name
+                           Remote SQL: SELECT id FROM lateral_reference_test.f
+               ->  Sort
+                     Output: a.id
+                     Sort Key: a.id
+                     ->  Seq Scan on lateral_reference.a
+                           Output: a.id
+(21 rows)
+
+SELECT l.id, s.*
+  FROM l, LATERAL (
+       SELECT a.id AS aid, sub.fid, sub.lid, sub.lname
+         FROM a LEFT JOIN (SELECT f.id AS fid, l.id AS lid, l.name AS lname FROM f) sub
+           ON a.id = sub.fid) s
+ ORDER BY 1, 2;
+ id  | aid | fid | lid |  lname  
+-----+-----+-----+-----+---------
+ 100 |   1 |   1 | 100 | outer a
+ 100 |   2 |   2 | 100 | outer a
+ 100 |   4 |     |     | 
+ 200 |   1 |   1 | 200 | outer b
+ 200 |   2 |   2 | 200 | outer b
+ 200 |   4 |     |     | 
+(6 rows)
+
+-- An expression of both tables
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT l.id, s.*
+  FROM l, LATERAL (
+       SELECT a.id AS aid, sub.total
+         FROM a LEFT JOIN (SELECT f.id AS fid, f.a + coalesce(l.id, 0) AS total FROM f) sub
+           ON a.id = sub.fid) s
+ ORDER BY 1, 2;
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
+ Sort
+   Output: l.id, a.id, ((f.a + COALESCE(l.id, 0)))
+   Sort Key: l.id, a.id
+   ->  Nested Loop
+         Output: l.id, a.id, ((f.a + COALESCE(l.id, 0)))
+         ->  Seq Scan on lateral_reference.l
+               Output: l.id, l.name
+         ->  Merge Right Join
+               Output: a.id, ((f.a + COALESCE(l.id, 0)))
+               Merge Cond: (f.id = a.id)
+               ->  Sort
+                     Output: f.id, ((f.a + COALESCE(l.id, 0)))
+                     Sort Key: f.id
+                     ->  Foreign Scan on lateral_reference.f
+                           Output: f.id, (f.a + COALESCE(l.id, 0))
+                           Remote SQL: SELECT id, a FROM lateral_reference_test.f
+               ->  Sort
+                     Output: a.id
+                     Sort Key: a.id
+                     ->  Seq Scan on lateral_reference.a
+                           Output: a.id
+(21 rows)
+
+SELECT l.id, s.*
+  FROM l, LATERAL (
+       SELECT a.id AS aid, sub.total
+         FROM a LEFT JOIN (SELECT f.id AS fid, f.a + coalesce(l.id, 0) AS total FROM f) sub
+           ON a.id = sub.fid) s
+ ORDER BY 1, 2;
+ id  | aid | total 
+-----+-----+-------
+ 100 |   1 |   110
+ 100 |   2 |   120
+ 100 |   4 |      
+ 200 |   1 |   210
+ 200 |   2 |   220
+ 200 |   4 |      
+(6 rows)
+
+-- A join of two foreign tables with a lateral reference
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT l.id, s.*
+  FROM l, LATERAL (
+       SELECT a.id AS aid, sub.fs, sub.ga, sub.lid
+         FROM a LEFT JOIN (SELECT f.id AS fid, f.s AS fs, g.a AS ga, l.id AS lid
+                             FROM f JOIN f g ON f.id = g.id) sub
+           ON a.id = sub.fid) s
+ ORDER BY 1, 2;
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Sort
+   Output: l.id, a.id, f.s, g.a, (l.id)
+   Sort Key: l.id, a.id
+   ->  Nested Loop
+         Output: l.id, a.id, f.s, g.a, (l.id)
+         ->  Seq Scan on lateral_reference.l
+               Output: l.id, l.name
+         ->  Merge Right Join
+               Output: a.id, f.s, g.a, (l.id)
+               Merge Cond: (f.id = a.id)
+               ->  Merge Join
+                     Output: f.s, f.id, g.a, l.id
+                     Merge Cond: (f.id = g.id)
+                     ->  Sort
+                           Output: f.s, f.id
+                           Sort Key: f.id
+                           ->  Foreign Scan on lateral_reference.f
+                                 Output: f.s, f.id
+                                 Remote SQL: SELECT id, s FROM lateral_reference_test.f
+                     ->  Sort
+                           Output: g.a, g.id
+                           Sort Key: g.id
+                           ->  Foreign Scan on lateral_reference.f g
+                                 Output: g.a, g.id
+                                 Remote SQL: SELECT id, a FROM lateral_reference_test.f
+               ->  Sort
+                     Output: a.id
+                     Sort Key: a.id
+                     ->  Seq Scan on lateral_reference.a
+                           Output: a.id
+(30 rows)
+
+SELECT l.id, s.*
+  FROM l, LATERAL (
+       SELECT a.id AS aid, sub.fs, sub.ga, sub.lid
+         FROM a LEFT JOIN (SELECT f.id AS fid, f.s AS fs, g.a AS ga, l.id AS lid
+                             FROM f JOIN f g ON f.id = g.id) sub
+           ON a.id = sub.fid) s
+ ORDER BY 1, 2;
+ id  | aid | fs  | ga | lid 
+-----+-----+-----+----+-----
+ 100 |   1 | one | 10 | 100
+ 100 |   2 | two | 20 | 100
+ 100 |   4 |     |    |    
+ 200 |   1 | one | 10 | 200
+ 200 |   2 | two | 20 | 200
+ 200 |   4 |     |    |    
+(6 rows)
+
+RESET search_path;
+DROP TABLE lateral_reference.l, lateral_reference.a;
+CALL clickhouse_perform('lateral_reference_admin', 'DROP DATABASE lateral_reference_test');
+DROP USER MAPPING FOR CURRENT_USER SERVER lateral_reference_loopback;
+DROP SERVER lateral_reference_loopback CASCADE;
+NOTICE:  drop cascades to foreign table lateral_reference.f
+DROP USER MAPPING FOR CURRENT_USER SERVER lateral_reference_admin;
+DROP SERVER lateral_reference_admin CASCADE;
+DROP SCHEMA lateral_reference;

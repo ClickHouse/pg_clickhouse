@@ -851,7 +851,7 @@ clickhouseGetForeignPaths(PlannerInfo* root, RelOptInfo* baserel, Oid foreigntab
         fpinfo->startup_cost,
         fpinfo->total_cost,
         NULL,
-        NULL,
+        baserel->lateral_relids, /* required_outer, from LATERAL refs */
         NULL,
         NIL
 #if PG_VERSION_NUM >= 170000
@@ -2873,7 +2873,7 @@ add_paths_with_pathkeys_for_rel(
                     startup_cost,
                     total_cost,
                     useful_pathkeys,
-                    NULL,
+                    rel->lateral_relids,
                     sorted_epq_path,
 #if PG_VERSION_NUM >= 170000
                     NIL,
@@ -2985,6 +2985,14 @@ clickhouseGetForeignJoinPaths(
      * Skip if this join combination has been considered already.
      */
     if (joinrel->fdw_private) {
+        return;
+    }
+
+    /*
+     * A join with lateral references needs parameterized paths, which this
+     * code does not make.
+     */
+    if (!bms_is_empty(joinrel->lateral_relids)) {
         return;
     }
 
