@@ -95,6 +95,9 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed joins in ClickHouse that returned rows although a `WHERE` condition
     without a column of the joined tables, such as `current_user = 'x'` or a
     boolean parameter, was false. Affects Postgres 17 and later ([#565]).
+*   Fixed a crash of the backend when planning a query that groups and sorts
+    by a `COALESCE()` with a cast to `text` inside, such as `coalesce(a::text,
+    'none')` ([#567]).
 
 ### 🚀 Distribution
 
@@ -145,6 +148,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#510 Estimate the cost of a remote query from its rows"
   [#565]: https://github.com/ClickHouse/pg_clickhouse/pull/565
     "ClickHouse/pg_clickhouse#565 Apply conditions without table columns to joins in ClickHouse"
+  [#567]: https://github.com/ClickHouse/pg_clickhouse/pull/567
+    "ClickHouse/pg_clickhouse#567 Fix a crash when grouping and sorting by COALESCE over a cast to text"
 
 ## [v0.11.1] — 2026-11-09
 

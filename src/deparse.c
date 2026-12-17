@@ -97,6 +97,12 @@ typedef struct deparse_expr_cxt {
     bool no_sort_parens; /* determines sort group clause format */
 
     /*
+     * Preserve NULL in a CoerceViaIO argument to COALESCE when another
+     * argument follows.
+     */
+    bool nullable_cast;
+
+    /*
      * True while the expression being deparsed only qualifies rows (as in a
      * filter). For our purposes, denotes NULL and FALSE are interchangeable.
      * This is the deparse-time analog of the walker's `EXPR_CTX_TRUTH`.
@@ -6970,6 +6976,10 @@ deparseGroupingFunc(GroupingFunc* node, deparse_expr_cxt* context) {
 static void
 deparseCoerceViaIO(CoerceViaIO* node, deparse_expr_cxt* context) {
     StringInfo buf = context->buf;
+    bool nullable  = context->nullable_cast;
+
+    /* For this node only, not for the casts inside its argument */
+    context->nullable_cast = false;
 
     if (node->resulttype == INTERVALOID) {
         deparseExpr(node->arg, context);
@@ -6978,13 +6988,13 @@ deparseCoerceViaIO(CoerceViaIO* node, deparse_expr_cxt* context) {
         deparseExpr(node->arg, context);
         appendStringInfoString(buf, " AS ");
 
-        if (node->resultcollid == 1) {
+        if (nullable) {
             appendStringInfoString(buf, "Nullable(");
         }
 
         appendStringInfoString(buf, deparse_type_name(node->resulttype, -1));
 
-        if (node->resultcollid == 1) {
+        if (nullable) {
             appendStringInfoChar(buf, ')');
         }
 
@@ -7008,19 +7018,17 @@ deparseCoalesceExpr(CoalesceExpr* node, deparse_expr_cxt* context) {
             appendStringInfoString(buf, ", ");
         }
 
-        /* first arg should be nullable */
-        if (IsA(arg, CoerceViaIO)) {
-            CoerceViaIO* vio = (CoerceViaIO*)arg;
-
-            if (arg != llast(node->args)) {
-                vio->resultcollid = 1;
-            } else {
-                vio->resultcollid = InvalidOid;
-            }
-        }
+        /*
+         * A cast through text that is not the last argument should be
+         * nullable. Tell deparseCoerceViaIO through the context: the node
+         * belongs to the planner, which compares it with the members of
+         * equivalence classes, so it must stay as it is.
+         */
+        context->nullable_cast = IsA(arg, CoerceViaIO) && arg != llast(node->args);
 
         first = false;
         deparseExpr(arg, context);
+        context->nullable_cast = false;
     }
     appendStringInfoChar(buf, ')');
 }
@@ -7151,7 +7159,9 @@ appendOrderByClause(List* pathkeys, bool has_final_sort, deparse_expr_cxt* conte
             em_expr = chfdw_find_em_expr_for_rel(pathkey->pk_eclass, baserel);
         }
 
-        Assert(em_expr != NULL);
+        if (em_expr == NULL) {
+            elog(ERROR, "could not find pathkey item to sort");
+        }
 
 #if PG_VERSION_NUM >= 180000
         bool asc = pathkey->pk_cmptype == BTLessStrategyNumber;

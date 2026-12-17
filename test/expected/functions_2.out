@@ -115,7 +115,7 @@ EXPLAIN (VERBOSE, COSTS OFF)
                                                                          QUERY PLAN                                                                          
 -------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
-   Output: COALESCE((a)::text, (b)::text, (c)::text), a, b, c
+   Output: (COALESCE((a)::text, (b)::text, (c)::text)), a, b, c
    Relations: Aggregate on (t1)
    Remote SQL: SELECT COALESCE(CAST(a AS Nullable(String)), CAST(b AS Nullable(String)), CAST(c AS String)), a, b, c FROM functions_test.t1 GROUP BY a, b, c
 (4 rows)
