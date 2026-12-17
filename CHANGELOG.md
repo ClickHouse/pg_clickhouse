@@ -41,10 +41,9 @@ All notable changes to this project will be documented in this file. It uses the
     so that `host` can be an IP address or a DNS name that differs from the
     name on the certificate, such as a private endpoint for a ClickHouse Cloud
     service. Defaults to `host`. Applies to both drivers, and the `secure`
-    option's `auto` mode treats a ClickHouse Cloud `tls_server_name` like a
-    cloud `host`. Both drivers now accept an IPv6 address in `host` and
-    `tls_server_name` with or without brackets, as in `[::1]` or `::1`
-    ([#462]).
+    option's `auto` mode uses TLS whenever `tls_server_name` is set. Both
+    drivers now accept an IPv6 address in `host` and `tls_server_name` with or
+    without brackets, as in `[::1]` or `::1` ([#462]).
 
 ### 🐞 Bug Fixes
 

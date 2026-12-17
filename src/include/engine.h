@@ -83,8 +83,9 @@ typedef enum {
 
 /*
  * Resolves the port and TLS mode from the "port" and "secure" options. An
- * unset port selects the family default. CH_TLS_AUTO uses the cloud hostname
- * and resolved port to determine whether TLS is required.
+ * unset port selects the family default. CH_TLS_AUTO requires TLS when
+ * tls_server_name is set, and otherwise uses the cloud hostname and resolved
+ * port to determine whether TLS is required.
  */
 extern void
 ch_resolve_endpoint(

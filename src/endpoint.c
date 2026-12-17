@@ -82,9 +82,19 @@ ch_resolve_endpoint(
         *out_port = port ? port : plain;
         *out_tls  = false;
         return;
-    default: /* CH_TLS_AUTO uses the TLS name (or host) and port. */
+    default:
+        /*
+         * CH_TLS_AUTO. A TLS server name only has meaning with TLS, so
+         * setting one turns TLS on whatever the port.
+         */
+        if (details->tls_server_name && details->tls_server_name[0] != '\0') {
+            *out_port = port ? port : secure;
+            *out_tls  = true;
+            return;
+        }
+
         if (!port) {
-            port = ch_is_cloud_host(ch_tls_name(details)) ? secure : plain;
+            port = ch_is_cloud_host(details->host) ? secure : plain;
         }
         *out_port = port;
         *out_tls  = port == secure || (http && port == CH_HTTPS_PORT);
