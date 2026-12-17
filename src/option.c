@@ -176,19 +176,6 @@ clickhouse_fdw_validator(PG_FUNCTION_ARGS) {
             chfdw_parse_options(defGetString(def));
         }
 
-        if (strcmp(def->defname, "tls_server_name") == 0) {
-            const char* val = defGetString(def);
-
-            if (val[0] == '\0') {
-                ereport(
-                    ERROR,
-                    errcode(ERRCODE_FDW_INVALID_STRING_FORMAT),
-                    errmsg("invalid value for option \"tls_server_name\": \"%s\"", val),
-                    errhint("Specify the DNS name on the server certificate.")
-                );
-            }
-        }
-
         if (strcmp(def->defname, "encoding_check") == 0) {
             const char* val = defGetString(def);
             pgch_encoding_check v;

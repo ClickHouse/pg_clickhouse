@@ -481,9 +481,10 @@ CREATE SERVER binary_sni FOREIGN DATA WRAPPER clickhouse_fdw
             tls_server_name 'svc.clickhouse.cloud');
 DROP SERVER binary_sni;
 
-/* An empty value must be rejected. */
+/* An empty value is accepted and means the same as leaving it unset. */
 CREATE SERVER http_sni_empty FOREIGN DATA WRAPPER clickhouse_fdw
     OPTIONS(dbname 'http_test', driver 'http', tls_server_name '');
+DROP SERVER http_sni_empty;
 
 /* It is a server option, not a user mapping option. */
 ALTER USER MAPPING FOR CURRENT_USER SERVER http_loopback

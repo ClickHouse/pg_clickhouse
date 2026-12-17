@@ -167,9 +167,9 @@ The supported options are:
     and to match against the server certificate on connections that use TLS.
     Use it when `host` is an IP address or a DNS name that differs from the
     name on the certificate, such as a private endpoint for a ClickHouse Cloud
-    service. Defaults to `host`. Ignored for plaintext connections. Applies to
-    both drivers. For the "http" driver the name is also sent as the HTTP
-    `Host` header. Example:
+    service. Defaults to `host`; an empty value is the same as not setting it.
+    Ignored for plaintext connections. Applies to both drivers. For the "http"
+    driver the name is also sent as the HTTP `Host` header. Example:
 
     ```sql
     CREATE SERVER cloud_srv FOREIGN DATA WRAPPER clickhouse_fdw
