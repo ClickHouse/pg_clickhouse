@@ -145,7 +145,7 @@ ch_http_connection(ch_connection_details* details, const char** error) {
      * CURLOPT_CONNECT_TO to dial the configured host instead. The empty source
      * host and port ("::") match every request on this handle.
      */
-    if (use_tls && tls_name && *tls_name) {
+    if (use_tls && tls_name && tls_name[0] != '\0') {
         *error = "tls_server_name too long";
         if (!ch_bracket_ipv6_host(tls_name, tls_name_buf, sizeof(tls_name_buf))) {
             goto cleanup;
