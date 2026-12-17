@@ -630,7 +630,7 @@ try=# EXPLAIN (VERBOSE)
         GROUP BY resource;
                                      QUERY PLAN
 ------------------------------------------------------------------------------------
- Foreign Scan  (cost=1.00..5.10 rows=1000 width=64)
+ Foreign Scan  (cost=1.20..5.20 rows=200 width=64)
    Output: resource, (avg(duration))
    Relations: Aggregate on (logs)
    Remote SQL: SELECT resource, avg(duration) FROM "default".logs GROUP BY resource
@@ -680,7 +680,7 @@ try=# EXPLAIN (ANALYZE, VERBOSE)
         GROUP BY name;
                                                                                   QUERY PLAN
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Foreign Scan  (cost=1.00..5.10 rows=1000 width=72) (actual time=3.201..3.221 rows=8.00 loops=1)
+ Foreign Scan  (cost=1.90..5.90 rows=200 width=72) (actual time=3.201..3.221 rows=8.00 loops=1)
    Output: nodes.name, (count(*)), (round(avg(logs.duration), 0))
    Relations: Aggregate on ((logs) LEFT JOIN (nodes))
    Remote SQL: SELECT r2.name, count(*), round(avg(r1.duration), 0) FROM  "default".logs r1 ALL LEFT JOIN "default".nodes r2 ON (((r1.node_id = r2.node_id))) GROUP BY r2.name
@@ -705,16 +705,16 @@ try=# EXPLAIN (ANALYZE, VERBOSE)
         GROUP BY name;
                                                              QUERY PLAN
 -------------------------------------------------------------------------------------------------------------------------------------
- HashAggregate  (cost=147.65..150.65 rows=200 width=72) (actual time=6.215..6.235 rows=8.00 loops=1)
+ HashAggregate  (cost=148.75..151.75 rows=200 width=72) (actual time=6.215..6.235 rows=8.00 loops=1)
    Output: local_nodes.name, count(*), round(avg(logs.duration), 0)
    Group Key: local_nodes.name
    Batches: 1  Memory Usage: 32kB
    Buffers: shared hit=1
-   ->  Hash Left Join  (cost=31.02..129.28 rows=2450 width=36) (actual time=2.202..5.125 rows=1000.00 loops=1)
+   ->  Hash Left Join  (cost=22.03..130.38 rows=2450 width=36) (actual time=2.202..5.125 rows=1000.00 loops=1)
          Output: local_nodes.name, logs.duration
          Hash Cond: (logs.node_id = local_nodes.node_id)
          Buffers: shared hit=1
-         ->  Foreign Scan on public.logs  (cost=10.00..20.00 rows=1000 width=12) (actual time=2.089..3.779 rows=1000.00 loops=1)
+         ->  Foreign Scan on public.logs  (cost=1.00..21.10 rows=1000 width=12) (actual time=2.089..3.779 rows=1000.00 loops=1)
                Output: logs.req_id, logs.start_at, logs.duration, logs.resource, logs.method, logs.node_id, logs.response
                Remote SQL: SELECT duration, node_id FROM "default".logs
                FDW Time: 1.447 ms
@@ -749,12 +749,12 @@ try=# EXPLAIN (ANALYZE, VERBOSE)
         ORDER BY name;
                                                           QUERY PLAN
 -------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=65.68..66.91 rows=490 width=72) (actual time=4.480..4.484 rows=8.00 loops=1)
+ Sort  (cost=47.80..49.03 rows=490 width=72) (actual time=4.480..4.484 rows=8.00 loops=1)
    Output: local_nodes.name, remote.count, remote.round
    Sort Key: local_nodes.name
    Sort Method: quicksort  Memory: 25kB
    Buffers: shared hit=4
-   ->  Hash Join  (cost=27.60..43.79 rows=490 width=72) (actual time=4.406..4.422 rows=8.00 loops=1)
+   ->  Hash Join  (cost=9.70..25.91 rows=490 width=72) (actual time=4.406..4.422 rows=8.00 loops=1)
          Output: local_nodes.name, remote.count, remote.round
          Inner Unique: true
          Hash Cond: (local_nodes.node_id = remote.node_id)
@@ -762,12 +762,12 @@ try=# EXPLAIN (ANALYZE, VERBOSE)
          ->  Seq Scan on public.local_nodes  (cost=0.00..14.90 rows=490 width=40) (actual time=0.010..0.016 rows=8.00 loops=1)
                Output: local_nodes.node_id, local_nodes.name, local_nodes.region, local_nodes.arch, local_nodes.os
                Buffers: shared hit=1
-         ->  Hash  (cost=15.10..15.10 rows=1000 width=48) (actual time=4.379..4.381 rows=8.00 loops=1)
+         ->  Hash  (cost=7.20..7.20 rows=200 width=48) (actual time=4.379..4.381 rows=8.00 loops=1)
                Output: remote.count, remote.round, remote.node_id
                Buckets: 1024  Batches: 1  Memory Usage: 9kB
-               ->  Subquery Scan on remote  (cost=1.00..15.10 rows=1000 width=48) (actual time=4.337..4.360 rows=8.00 loops=1)
+               ->  Subquery Scan on remote  (cost=1.20..7.20 rows=200 width=48) (actual time=4.337..4.360 rows=8.00 loops=1)
                      Output: remote.count, remote.round, remote.node_id
-                     ->  Foreign Scan  (cost=1.00..5.10 rows=1000 width=48) (actual time=4.330..4.349 rows=8.00 loops=1)
+                     ->  Foreign Scan  (cost=1.20..5.20 rows=200 width=48) (actual time=4.330..4.349 rows=8.00 loops=1)
                            Output: logs.node_id, (count(*)), (round(avg(logs.duration), 0))
                            Relations: Aggregate on (logs)
                            Remote SQL: SELECT node_id, count(*), round(avg(duration), 0) FROM "default".logs GROUP BY node_id
@@ -905,7 +905,7 @@ pg_clickhouse pushes down the aggregations, as usual, as seen in the
 try=# EXPLAIN (VERBOSE) EXECUTE avg_durations_between_dates('2025-12-09', '2025-12-13');
                                                                                                             QUERY PLAN
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Foreign Scan  (cost=1.00..5.10 rows=1000 width=36)
+ Foreign Scan  (cost=1.10..1.20 rows=5 width=36)
    Output: (date(start_at)), (round(avg(duration), 0))
    Relations: Aggregate on (logs)
    Remote SQL: SELECT date(start_at), round(avg(duration), 0) FROM "default".logs WHERE ((date(start_at) >= '2025-12-09')) AND ((date(start_at) <= '2025-12-13')) GROUP BY (date(start_at)) ORDER BY date(start_at) ASC NULLS LAST
@@ -920,7 +920,7 @@ This holds for the first five requests, as described in the PostgreSQL
 ```pgsql
                                                                                                          QUERY PLAN
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Foreign Scan  (cost=1.00..5.10 rows=1000 width=36)
+ Foreign Scan  (cost=1.10..1.20 rows=5 width=36)
    Output: (date(start_at)), (round(avg(duration), 0))
    Relations: Aggregate on (logs)
    Remote SQL: SELECT date(start_at), round(avg(duration), 0) FROM "default".logs WHERE ((date(start_at) >= {p1:Date})) AND ((date(start_at) <= {p2:Date})) GROUP BY (date(start_at)) ORDER BY date(start_at) ASC NULLS LAST

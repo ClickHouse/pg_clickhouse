@@ -2980,12 +2980,12 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT replace(val, 'l', 'L'), count(*) FROM t4 WHERE val LIKE 'val%' GROUP BY 1 ORDER BY 1;
                                       QUERY PLAN                                       
 ---------------------------------------------------------------------------------------
- Sort
-   Output: (replace(val, 'l'::text, 'L'::text)), (count(*))
-   Sort Key: (replace(t4.val, 'l'::text, 'L'::text))
-   ->  HashAggregate
-         Output: (replace(val, 'l'::text, 'L'::text)), count(*)
-         Group Key: replace(t4.val, 'l'::text, 'L'::text)
+ GroupAggregate
+   Output: (replace(val, 'l'::text, 'L'::text)), count(*)
+   Group Key: (replace(t4.val, 'l'::text, 'L'::text))
+   ->  Sort
+         Output: (replace(val, 'l'::text, 'L'::text))
+         Sort Key: (replace(t4.val, 'l'::text, 'L'::text))
          ->  Foreign Scan on public.t4
                Output: replace(val, 'l'::text, 'L'::text)
                Remote SQL: SELECT val FROM functions_test.t4 WHERE ((val LIKE 'val%'))

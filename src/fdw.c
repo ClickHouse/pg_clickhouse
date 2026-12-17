@@ -31,6 +31,7 @@
 #include "utils/palloc.h"
 #include "utils/partcache.h"
 #include "utils/rel.h"
+#include "utils/selfuncs.h"
 #include "utils/tuplestore.h"
 #if PG_VERSION_NUM >= 160000
 #include "varatt.h"
@@ -55,14 +56,33 @@ PG_MODULE_MAGIC_EXT(.name = "pg_clickhouse", .version = PGCH_VERSION);
 PG_MODULE_MAGIC;
 #endif
 
-/* Default CPU cost to start up a foreign query. */
-#define DEFAULT_FDW_STARTUP_COST 100.0
+/*
+ * Default CPU cost to start up a foreign query. Keep it small: the planner
+ * treats paths with costs within 1% of each other as equal, and then prefers
+ * a sorted local path to a pushed down one. There are no statistics for the
+ * tables, so the estimated row counts and the costs that depend on them are
+ * small too, and a large constant would hide the difference between plans.
+ */
+#define DEFAULT_FDW_STARTUP_COST 1.0
 
 /* Default CPU cost to process 1 row (above and beyond cpu_tuple_cost). */
 #define DEFAULT_FDW_TUPLE_COST 0.01
 
 /* If no remote estimates, assume a sort costs 20% extra */
 #define DEFAULT_FDW_SORT_MULTIPLIER 1.2
+
+/*
+ * Cost for ClickHouse to process one row of a remote query, as a fraction of
+ * cpu_tuple_cost. It is far below the cost of a row that ClickHouse sends to
+ * Postgres (fdw_tuple_cost + cpu_tuple_cost).
+ */
+#define DEFAULT_FDW_REMOTE_ROW_COST_FACTOR 0.01
+
+/*
+ * Number of rows to assume for a ClickHouse table. There are no statistics
+ * for it: see clickhouseAnalyzeForeignTable.
+ */
+#define DEFAULT_FDW_TABLE_ROWS 1000
 
 /*
  * Indexes of FDW-private information stored in fdw_private lists.
@@ -306,13 +326,20 @@ clickhouseRecheckForeignScan(ForeignScanState* node, TupleTableSlot* slot);
 /*
  * Helper functions
  */
+static inline Cost
+remote_scan_cost(double rows);
+static inline Cost
+remote_sort_cost(double rows);
 static void
 estimate_path_cost_size(
+    CHFdwRelationInfo* fpinfo,
+    Cost remote_cost,
+    bool blocking,
+    double retrieved_rows,
     double* p_rows,
     int* p_width,
     Cost* p_startup_cost,
-    Cost* p_total_cost,
-    double coef
+    Cost* p_total_cost
 );
 static CHFdwModifyState*
 create_foreign_modify(
@@ -626,6 +653,8 @@ clickhouseGetForeignRelSize(
     ListCell* lc;
     RangeTblEntry* rte = planner_rt_fetch(baserel->relid, root);
     char *relname, *refname;
+    double retrieved_rows;
+    int width;
 
     /*
      * We use CHFdwRelationInfo to pass various information to subsequent
@@ -695,17 +724,32 @@ clickhouseGetForeignRelSize(
     cost_qual_eval(&fpinfo->local_conds_cost, fpinfo->local_conds, root);
 
     /*
-     * Set cached relation costs to some negative value, so that we can detect
-     * when they are set to some sensible costs during one (usually the first)
-     * of the calls to estimate_path_cost_size().
+     * There are no statistics for the table, so assume some number of rows
+     * and let Postgres estimate from it, with its default selectivities, how
+     * many rows pass the conditions.
      */
-    fpinfo->rel_startup_cost = -1;
-    fpinfo->rel_total_cost   = -1;
+    if (baserel->tuples < 0) {
+        baserel->tuples = DEFAULT_FDW_TABLE_ROWS;
+    }
+    set_baserel_size_estimates(root, baserel);
 
-    /* Make base scans more expensive than join pushdowns */
-    fpinfo->rows         = baserel->rows;
-    fpinfo->startup_cost = 10.0;
-    fpinfo->total_cost   = 10.0 + baserel->rows * 0.01;
+    /*
+     * ClickHouse reads the table and sends the rows that pass the remote
+     * conditions; Postgres checks the local conditions on those rows.
+     */
+    fpinfo->rel_startup_cost = 0;
+    fpinfo->rel_total_cost   = remote_scan_cost(baserel->tuples);
+    estimate_path_cost_size(
+        fpinfo,
+        fpinfo->rel_total_cost,
+        false,
+        baserel->rows / fpinfo->local_conds_sel,
+        &retrieved_rows,
+        &width,
+        &fpinfo->startup_cost,
+        &fpinfo->total_cost
+    );
+    fpinfo->rows = baserel->rows;
 
     /*
      * Set the name of relation in fpinfo, while we are constructing it here.
@@ -2045,30 +2089,68 @@ clickhouseExplainForeignScan(ForeignScanState* node, ExplainState* es) {
 }
 
 /*
+ * remote_scan_cost
+ *		Cost for ClickHouse to read, filter, join or aggregate the given
+ *		number of rows.
+ */
+static inline Cost
+remote_scan_cost(double rows) {
+    return rows * cpu_tuple_cost * DEFAULT_FDW_REMOTE_ROW_COST_FACTOR;
+}
+
+/*
+ * remote_sort_cost
+ *		Cost for ClickHouse to sort the given number of rows.
+ */
+static inline Cost
+remote_sort_cost(double rows) {
+    return remote_scan_cost(rows) * DEFAULT_FDW_SORT_MULTIPLIER;
+}
+
+/*
  * estimate_path_cost_size
- *		Get cost and size estimates for a foreign scan on given foreign relation
- *		either a base relation or a join between foreign relations or an upper
- *		relation containing foreign relations.
+ *		Get cost and size estimates for a remote query: a scan of a foreign
+ *		table, a join between foreign tables, or an upper relation over them.
  *
- * param_join_conds are the parameterization clauses with outer relations.
- * pathkeys specify the expected sort order if any for given path being costed.
+ * remote_cost is the cost of the work that ClickHouse does for the query,
+ * built from remote_scan_cost() and remote_sort_cost() of the rows that each
+ * step of the query processes. blocking indicates that ClickHouse does all of
+ * that work before it returns the first row, as for a sort or an aggregation.
+ * retrieved_rows is the number of rows that ClickHouse will send to Postgres.
+ *
+ * Postgres has no statistics for a ClickHouse table, so the row counts come
+ * from its defaults and the costs are not accurate. (Statistics could come
+ * with an AnalyzeForeignTable callback, see issue #131.) What the costs have
+ * to get right is the order of the plans. A row that ClickHouse processes
+ * costs far less than a row that it sends for Postgres to process, so a query
+ * that filters, aggregates or limits the rows remotely is cheaper than a
+ * query that fetches them. And a remote query that sorts is never cheaper
+ * than the same query without the sort, so the planner asks ClickHouse for an
+ * order only where the plan uses it: for a LIMIT, a merge join, or the order
+ * of the result. Where the plan sorts the rows again anyway, the remote sort
+ * would be wasted work.
  *
  * The function returns the cost and size estimates in p_row, p_width,
  * p_startup_cost and p_total_cost variables.
  */
 static void
 estimate_path_cost_size(
+    CHFdwRelationInfo* fpinfo,
+    Cost remote_cost,
+    bool blocking,
+    double retrieved_rows,
     double* p_rows,
     int* p_width,
     Cost* p_startup_cost,
-    Cost* p_total_cost,
-    double coef
+    Cost* p_total_cost
 ) {
-    /* Make pushdown paths attractive to the planner */
-    *p_rows         = 1000;
+    retrieved_rows = clamp_row_est(retrieved_rows);
+
+    *p_rows         = retrieved_rows;
     *p_width        = 32;
-    *p_startup_cost = 1.0;
-    *p_total_cost   = 5.0 + coef;
+    *p_startup_cost = fpinfo->fdw_startup_cost + (blocking ? remote_cost : 0);
+    *p_total_cost   = fpinfo->fdw_startup_cost + remote_cost +
+                      retrieved_rows * (fpinfo->fdw_tuple_cost + cpu_tuple_cost);
 }
 
 /*
@@ -2737,6 +2819,7 @@ add_paths_with_pathkeys_for_rel(
     Path* epq_path,
     List* restrictlist
 ) {
+    CHFdwRelationInfo* fpinfo  = (CHFdwRelationInfo*)rel->fdw_private;
     List* useful_pathkeys_list = NIL; /* List of all pathkeys */
     ListCell* lc;
 
@@ -2751,7 +2834,18 @@ add_paths_with_pathkeys_for_rel(
         List* useful_pathkeys = lfirst(lc);
         Path* sorted_epq_path;
 
-        estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0.5);
+        /* The remote query of the relation, with a sort of its result */
+        estimate_path_cost_size(
+            fpinfo,
+            fpinfo->rel_total_cost + remote_sort_cost(fpinfo->rows),
+            true,
+            fpinfo->rows / fpinfo->local_conds_sel,
+            &rows,
+            &width,
+            &startup_cost,
+            &total_cost
+        );
+        rows = fpinfo->rows;
 
         /*
          * The EPQ path must be at least as well sorted as the path itself, in
@@ -2873,6 +2967,8 @@ clickhouseGetForeignJoinPaths(
     JoinPathExtraData* extra
 ) {
     CHFdwRelationInfo* fpinfo;
+    CHFdwRelationInfo* fpinfo_o;
+    CHFdwRelationInfo* fpinfo_i;
     ForeignPath* joinpath;
     double rows;
     int width;
@@ -2937,10 +3033,29 @@ clickhouseGetForeignJoinPaths(
         );
     }
 
-    /* Estimate costs for bare join relation */
-    estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0);
+    /*
+     * Estimate costs for bare join relation: ClickHouse does the work of both
+     * sides and processes their rows to join them. The number of rows of the
+     * join is joinrel->rows, which the Postgres planner has estimated from the
+     * sizes of the two sides and the selectivity of the join conditions.
+     */
+    fpinfo->rel_startup_cost = 0;
+    fpinfo_o                 = (CHFdwRelationInfo*)outerrel->fdw_private;
+    fpinfo_i                 = (CHFdwRelationInfo*)innerrel->fdw_private;
+    fpinfo->rel_total_cost   = fpinfo_o->rel_total_cost + fpinfo_i->rel_total_cost +
+                               remote_scan_cost(fpinfo_o->rows + fpinfo_i->rows);
+    estimate_path_cost_size(
+        fpinfo,
+        fpinfo->rel_total_cost,
+        false,
+        joinrel->rows / fpinfo->local_conds_sel,
+        &rows,
+        &width,
+        &startup_cost,
+        &total_cost
+    );
+    rows = joinrel->rows;
     /* Now update this information in the joinrel */
-    joinrel->rows             = rows;
     joinrel->reltarget->width = width;
     fpinfo->rows              = rows;
     fpinfo->width             = width;
@@ -3314,6 +3429,7 @@ add_foreign_grouping_paths(
     CHFdwRelationInfo* fpinfo  = grouped_rel->fdw_private;
     ForeignPath* grouppath;
     ListCell* lc;
+    double num_groups;
     double rows;
     int width;
     Cost startup_cost;
@@ -3353,8 +3469,36 @@ add_foreign_grouping_paths(
         return;
     }
 
-    /* Estimate the cost of push down */
-    estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0.1);
+    /*
+     * Estimate the cost of push down: ClickHouse aggregates the rows of the
+     * input relation and sends a row for each group.
+     */
+    if (parse->groupingSets) {
+        /* No estimate for the number of groups of several sets at once */
+        num_groups = ifpinfo->rows;
+    } else if (parse->groupClause) {
+        num_groups = estimate_num_groups(
+            root,
+            get_sortgrouplist_exprs(parse->groupClause, parse->targetList),
+            ifpinfo->rows,
+            NULL,
+            NULL
+        );
+    } else {
+        num_groups = 1;
+    }
+    fpinfo->rel_total_cost = ifpinfo->rel_total_cost + remote_scan_cost(ifpinfo->rows);
+    fpinfo->rel_startup_cost = fpinfo->rel_total_cost;
+    estimate_path_cost_size(
+        fpinfo,
+        fpinfo->rel_total_cost,
+        true,
+        num_groups,
+        &rows,
+        &width,
+        &startup_cost,
+        &total_cost
+    );
 
     /* Now update this information in the fpinfo */
     fpinfo->rows         = rows;
@@ -3520,8 +3664,23 @@ add_foreign_window_paths(
         return;
     }
 
-    /* Estimate the cost of push down */
-    estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0.1);
+    /*
+     * Estimate the cost of push down: ClickHouse sorts the rows of the input
+     * relation for the windows and calculates the functions over them.
+     */
+    fpinfo->rel_total_cost = ifpinfo->rel_total_cost + remote_sort_cost(ifpinfo->rows) +
+                             remote_scan_cost(ifpinfo->rows);
+    fpinfo->rel_startup_cost = fpinfo->rel_total_cost;
+    estimate_path_cost_size(
+        fpinfo,
+        fpinfo->rel_total_cost,
+        true,
+        ifpinfo->rows,
+        &rows,
+        &width,
+        &startup_cost,
+        &total_cost
+    );
 
     /* Now update this information in the fpinfo */
     fpinfo->rows         = rows;
@@ -3666,7 +3825,17 @@ add_foreign_ordered_paths(
     fpextra->target         = root->upper_targets[UPPERREL_ORDERED];
     fpextra->has_final_sort = true;
 
-    estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0.1);
+    /* The remote query of the input relation, with a sort of its result */
+    estimate_path_cost_size(
+        ifpinfo,
+        ifpinfo->rel_total_cost + remote_sort_cost(ifpinfo->rows),
+        true,
+        ifpinfo->rows,
+        &rows,
+        &width,
+        &startup_cost,
+        &total_cost
+    );
 
     /*
      * Build the fdw_private list that will be used by
@@ -3846,7 +4015,16 @@ add_foreign_final_paths(
      * makes it re-run this query for every outer row of a nested loop.
      */
     if (has_final_sort) {
-        estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0.1);
+        estimate_path_cost_size(
+            ifpinfo,
+            ifpinfo->rel_total_cost + remote_sort_cost(ifpinfo->rows),
+            true,
+            ifpinfo->rows,
+            &rows,
+            &width,
+            &startup_cost,
+            &total_cost
+        );
     } else {
         rows         = ifpinfo->rows;
         startup_cost = ifpinfo->startup_cost;

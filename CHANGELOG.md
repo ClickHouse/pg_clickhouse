@@ -36,6 +36,11 @@ All notable changes to this project will be documented in this file. It uses the
     1.7 to 8, depending on the columns. A scan no longer builds a tuple with
     every column of the foreign table for each row, and it reads the clock
     only for `EXPLAIN (ANALYZE)` ([#507]).
+*   The planner now better estimates ClickHouse costs for various query
+    patterns. Previously every remote query had nearly the same cost, a sorted
+    one the lowest, so Postgres often fetched and sorted the rows of a table
+    to group itself instead of pushing down an aggregate. Costs in `EXPLAIN`
+    output have changed ([#510]).
 
 ### 🐞 Bug Fixes
 
@@ -136,6 +141,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#506 Fix the negative cost of the LIMIT pushdown path"
   [#508]: https://github.com/ClickHouse/pg_clickhouse/pull/508
     "ClickHouse/pg_clickhouse#508 Send long send_timeout with the built-in settings"
+  [#510]: https://github.com/ClickHouse/pg_clickhouse/pull/510
+    "ClickHouse/pg_clickhouse#510 Estimate the cost of a remote query from its rows"
   [#565]: https://github.com/ClickHouse/pg_clickhouse/pull/565
     "ClickHouse/pg_clickhouse#565 Apply conditions without table columns to joins in ClickHouse"
 

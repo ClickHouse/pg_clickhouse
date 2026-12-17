@@ -58,8 +58,8 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM where_sub.orders
  WHERE EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
  ORDER BY id;
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
  Sort
    Output: orders.id
    Sort Key: orders.id
@@ -69,12 +69,12 @@ SELECT id FROM where_sub.orders
          Join Filter: (lines.num <> orders.id)
          ->  Foreign Scan on where_sub.orders
                Output: orders.id, orders.date, orders.class
-               Remote SQL: SELECT id FROM where_sub_test.orders ORDER BY id ASC NULLS LAST
+               Remote SQL: SELECT id FROM where_sub_test.orders
          ->  Hash
                Output: lines.order_id, lines.num
                ->  Foreign Scan on where_sub.lines
                      Output: lines.order_id, lines.num
-                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines ORDER BY order_id ASC NULLS LAST
+                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines
 (15 rows)
 
 SELECT id FROM where_sub.orders
@@ -89,8 +89,8 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM where_sub.orders
  WHERE NOT EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
  ORDER BY id;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
  Sort
    Output: orders.id
    Sort Key: orders.id
@@ -100,7 +100,7 @@ SELECT id FROM where_sub.orders
          Join Filter: (lines.num <> orders.id)
          ->  Foreign Scan on where_sub.orders
                Output: orders.id, orders.date, orders.class
-               Remote SQL: SELECT id FROM where_sub_test.orders ORDER BY id ASC NULLS LAST
+               Remote SQL: SELECT id FROM where_sub_test.orders
          ->  Hash
                Output: lines.order_id, lines.num
                ->  Foreign Scan on where_sub.lines
@@ -135,8 +135,8 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM where_sub.orders
  WHERE EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND where_sub.ne(num, id))
  ORDER BY id;
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
  Sort
    Output: orders.id
    Sort Key: orders.id
@@ -146,12 +146,12 @@ SELECT id FROM where_sub.orders
          Join Filter: where_sub.ne(lines.num, orders.id)
          ->  Foreign Scan on where_sub.orders
                Output: orders.id, orders.date, orders.class
-               Remote SQL: SELECT id FROM where_sub_test.orders ORDER BY id ASC NULLS LAST
+               Remote SQL: SELECT id FROM where_sub_test.orders
          ->  Hash
                Output: lines.order_id, lines.num
                ->  Foreign Scan on where_sub.lines
                      Output: lines.order_id, lines.num
-                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines ORDER BY order_id ASC NULLS LAST
+                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines
 (15 rows)
 
 SELECT id FROM where_sub.orders

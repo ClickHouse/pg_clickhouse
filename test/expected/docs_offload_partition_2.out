@@ -102,15 +102,15 @@ SELECT id, ts, val FROM offload_events WHERE ts >= DATE '2024-01-01' ORDER BY id
 -- partition, filtered locally for 2024
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, ts, val FROM offload_events WHERE val >= 15 ORDER BY id;
-                                                          QUERY PLAN                                                          
-------------------------------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Sort
    Output: offload_events.id, offload_events.ts, offload_events.val
    Sort Key: offload_events.id
    ->  Append
          ->  Foreign Scan on public.offload_events_2023_01_01_2023_04_01 offload_events_1
                Output: offload_events_1.id, offload_events_1.ts, offload_events_1.val
-               Remote SQL: SELECT id, ts, val FROM offload_test.offload_events WHERE ((val >= 15)) ORDER BY id ASC NULLS LAST
+               Remote SQL: SELECT id, ts, val FROM offload_test.offload_events WHERE ((val >= 15))
          ->  Seq Scan on public.offload_events_2024 offload_events_2
                Output: offload_events_2.id, offload_events_2.ts, offload_events_2.val
                Filter: (offload_events_2.val >= 15)
