@@ -56,6 +56,25 @@ typedef struct {
 extern const char*
 ch_tls_name(const ch_connection_details* details);
 
+/*
+ * The host and tls_server_name options accept an IPv6 address with or without
+ * brackets ("[::1]" or "::1"). The drivers need different forms, so each one
+ * converts with one of the two functions below.
+ *
+ * ch_bracket_ipv6_host copies host into buf, wrapping an IPv6 literal in
+ * brackets unless it already has them. This is the notation of RFC 3986,
+ * which curl requires in URLs and in CURLOPT_CONNECT_TO. Any other host is
+ * copied as is. Returns false when the result does not fit in len bytes.
+ *
+ * ch_strip_ipv6_brackets returns host without the brackets, as getaddrinfo
+ * and OpenSSL require. It returns host itself when there are no brackets,
+ * and a palloc'd copy otherwise.
+ */
+extern bool
+ch_bracket_ipv6_host(const char* host, char* buf, size_t len);
+extern const char*
+ch_strip_ipv6_brackets(const char* host);
+
 /* Identifies the protocol family used to choose default ports. */
 typedef enum {
     CH_PORTS_HTTP,

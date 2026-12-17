@@ -52,8 +52,10 @@ struct ch_http_connection_t {
 
 #define DATABASE_HEADER "X-ClickHouse-Database"
 #define INITIAL_BUF_SIZE (64 * 1024)
-/* "::" + host (max 255 bytes for a DNS name) + ":" + port + NUL */
-#define CH_HTTP_CONNECT_TO_LEN 280
+/* A DNS name (max 255 bytes) or a bracketed IPv6 literal, plus NUL */
+#define CH_HTTP_HOST_LEN 264
+/* "::" + host + ":" + port + NUL */
+#define CH_HTTP_CONNECT_TO_LEN (CH_HTTP_HOST_LEN + 16)
 
 static long curl_verbose     = 0;
 static bool curl_initialized = false;
@@ -96,10 +98,13 @@ curl_min_tls_version(tls_version v) {
 
 ch_http_connection_t*
 ch_http_connection(ch_connection_details* details, const char** error) {
-    CURLU* cu  = NULL;
-    char* host = details->host;
-    int port   = details->port;
+    CURLU* cu            = NULL;
+    const char* host     = details->host;
+    const char* tls_name = details->tls_server_name;
+    int port             = details->port;
     char port_buf[12];
+    char host_buf[CH_HTTP_HOST_LEN];
+    char tls_name_buf[CH_HTTP_HOST_LEN];
 
     ch_http_connection_t* conn = calloc(1, sizeof(ch_http_connection_t));
 
@@ -121,6 +126,12 @@ ch_http_connection(ch_connection_details* details, const char** error) {
         host = "localhost";
     }
 
+    *error = "host too long";
+    if (!ch_bracket_ipv6_host(host, host_buf, sizeof(host_buf))) {
+        goto cleanup;
+    }
+    host = host_buf;
+
     bool use_tls;
     const char* url_host = host;
 
@@ -134,33 +145,28 @@ ch_http_connection(ch_connection_details* details, const char** error) {
      * CURLOPT_CONNECT_TO to dial the configured host instead. The empty source
      * host and port ("::") match every request on this handle.
      */
-    if (use_tls && details->tls_server_name && *details->tls_server_name &&
-        strcmp(details->tls_server_name, host) != 0) {
-        char connect_to[CH_HTTP_CONNECT_TO_LEN];
-        /* An IPv6 literal must be bracketed to separate it from the port. */
-        bool ipv6 = strchr(host, ':') != NULL && host[0] != '[';
-
-        *error = "host too long";
-        if (snprintf(
-                connect_to,
-                sizeof(connect_to),
-                "::%s%s%s:%d",
-                ipv6 ? "[" : "",
-                host,
-                ipv6 ? "]" : "",
-                port
-            ) >= (int)sizeof(connect_to)) {
+    if (use_tls && tls_name && *tls_name) {
+        *error = "tls_server_name too long";
+        if (!ch_bracket_ipv6_host(tls_name, tls_name_buf, sizeof(tls_name_buf))) {
             goto cleanup;
         }
 
-        *error           = "out of memory";
-        conn->connect_to = curl_slist_append(NULL, connect_to);
-        if (conn->connect_to == NULL) {
-            goto cleanup;
+        /* Compare the bracketed forms so "::1" and "[::1]" count as equal. */
+        if (strcmp(tls_name_buf, host) != 0) {
+            char connect_to[CH_HTTP_CONNECT_TO_LEN];
+
+            snprintf(connect_to, sizeof(connect_to), "::%s:%d", host, port);
+
+            *error           = "out of memory";
+            conn->connect_to = curl_slist_append(NULL, connect_to);
+            if (conn->connect_to == NULL) {
+                goto cleanup;
+            }
+            url_host = tls_name_buf;
         }
-        url_host = details->tls_server_name;
     }
 
+    *error = "out of memory";
     cu = curl_url();
     if (cu == NULL) {
         goto cleanup;

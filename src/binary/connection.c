@@ -286,9 +286,12 @@ ch_binary_connect(ch_connection_details* details) {
         const char* host     = details->host ? details->host : "127.0.0.1";
         const char* tls_name = ch_tls_name(details);
 
+        host     = ch_strip_ipv6_brackets(host);
+        tls_name = tls_name ? ch_strip_ipv6_brackets(tls_name) : host;
+
         conn->fd = tcp_connect(host, port);
         if (tls) {
-            tls_connect(conn, tls_name ? tls_name : host, details->min_tls_version);
+            tls_connect(conn, tls_name, details->min_tls_version);
             chc_openssl_io_init(
                 &conn->openssl_state, &conn->io, conn->ssl, cancel_adapter, conn
             );

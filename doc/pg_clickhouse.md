@@ -142,7 +142,9 @@ The supported options are:
     "none", "lz4", or "zstd". Defaults to "lz4". Ignored by the "http" driver.
 *   `dbname`: The ClickHouse database to use upon connecting. Defaults to
     "default".
-*   `host`: The host name of the ClickHouse server. Defaults to "localhost";
+*   `host`: The host name of the ClickHouse server. Defaults to "localhost".
+    An IPv6 address may be written with or without brackets, as in `[::1]` or
+    `::1`. Applies to both drivers and to `tls_server_name`.
 *   `min_tls_version`: Minimum TLS protocol version to negotiate on connections
     that use TLS. One of `TLSv1`, `TLSv1.1`, `TLSv1.2`, or `TLSv1.3`. Defaults
     to the TLS library's own minimum. Applies to both drivers.
