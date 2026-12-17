@@ -1,0 +1,16 @@
+-- Connect over TLS with both drivers. .github/ubuntu/tls.sh gives ClickHouse
+-- a self-signed certificate for localhost, clickhouse.test, and ::1, but not
+-- for 127.0.0.1. It turns on ports 8443 (HTTPS) and 9440 (native), and adds
+-- the certificate to the system trust store. It also defines the
+-- pg_clickhouse_tls macro, which tells this test that the server is set up.
+CREATE SERVER tls_admin FOREIGN DATA WRAPPER clickhouse_fdw OPTIONS(driver 'http');
+CREATE USER MAPPING FOR CURRENT_USER SERVER tls_admin;
+SELECT n = 0 AS no_tls FROM clickhouse_query('tls_admin', $$
+    SELECT toInt32(count()) FROM system.macros WHERE macro = 'pg_clickhouse_tls'
+$$) AS t(n int) \gset
+\if :no_tls
+\echo 'SKIP: ClickHouse is not set up for the TLS tests'
+SKIP: ClickHouse is not set up for the TLS tests
+DROP USER MAPPING FOR CURRENT_USER SERVER tls_admin;
+DROP SERVER tls_admin;
+\quit
