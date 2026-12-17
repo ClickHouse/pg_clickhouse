@@ -167,7 +167,7 @@ ch_http_connection(ch_connection_details* details, const char** error) {
     }
 
     *error = "out of memory";
-    cu = curl_url();
+    cu     = curl_url();
     if (cu == NULL) {
         goto cleanup;
     }
