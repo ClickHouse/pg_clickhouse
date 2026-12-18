@@ -142,23 +142,42 @@ The supported options are:
     "none", "lz4", or "zstd". Defaults to "lz4". Ignored by the "http" driver.
 *   `dbname`: The ClickHouse database to use upon connecting. Defaults to
     "default".
-*   `host`: The host name of the ClickHouse server. Defaults to "localhost";
+*   `host`: The host name of the ClickHouse server. Defaults to "localhost".
+    An IPv6 address may be written with or without brackets, as in `[::1]` or
+    `::1`. Applies to both drivers and to `tls_server_name`.
 *   `min_tls_version`: Minimum TLS protocol version to negotiate on connections
     that use TLS. One of `TLSv1`, `TLSv1.1`, `TLSv1.2`, or `TLSv1.3`. Defaults
     to the TLS library's own minimum. Applies to both drivers.
 *   `port`: The port to connect to on the ClickHouse server. Defaults as
     follows:
-    *   9440 if `driver` is "binary" and `host` is a ClickHouse Cloud host
-    *   9004 if `driver` is "binary" and `host` is not a ClickHouse Cloud host
-    *   8443 if `driver` is "http" and `host` is a ClickHouse Cloud host
-    *   8123 if `driver` is "http" and `host` is not a ClickHouse Cloud host
+    *   9440 if `driver` is "binary" and `host` is a ClickHouse Cloud host or
+        `tls_server_name` is set
+    *   9000 if `driver` is "binary" otherwise
+    *   8443 if `driver` is "http" and `host` is a ClickHouse Cloud host or
+        `tls_server_name` is set
+    *   8123 if `driver` is "http" otherwise
 *   `secure`: Controls TLS for the connection. One of:
-    *   `auto` (default): use TLS when `host` is a ClickHouse Cloud host or
-        `port` is a secure port; plaintext otherwise.
+    *   `auto` (default): use TLS when `tls_server_name` is set, `host` is a
+        ClickHouse Cloud host, or `port` is a secure port; plaintext
+        otherwise.
     *   `on` (or `true`/`yes`/`1`): always use TLS. Defaults `port` to 8443
         ("http") or 9440 ("binary").
     *   `off` (or `false`/`no`/`0`): never use TLS. Defaults `port` to 8123
         ("http") or 9000 ("binary").
+*   `tls_server_name`: The name to send as TLS Server Name Indication (SNI)
+    and to match against the server certificate on connections that use TLS.
+    Use it when `host` is an IP address or a DNS name that differs from the
+    name on the certificate, such as a private endpoint for a ClickHouse Cloud
+    service. Defaults to the same value as `host`; an empty value is the same
+    as not setting it. Setting it turns TLS on unless `secure` is `off`, in
+    which case it is ignored. Applies to both drivers. For the "http" driver
+    the name is also sent as the HTTP `Host` header. Example:
+
+    ```sql
+    CREATE SERVER cloud_srv FOREIGN DATA WRAPPER clickhouse_fdw
+           OPTIONS(driver 'binary', host '10.0.0.5',
+                   tls_server_name 'abc123.us-east-1.aws.clickhouse.cloud');
+    ```
 *   `encoding_check`: Defines how to to handle invalid characters under the
     [database encoding] when converting ClickHouse String and JSON values. One
     of:

@@ -148,8 +148,17 @@ openssl_min_proto_version(tls_version v) {
     }
 }
 
+/*
+ * Wrap conn->fd in TLS. tls_name is sent as SNI (unless it is an IP literal)
+ * and the server certificate is verified against it; it may differ from the
+ * host the socket was dialed to.
+ */
 static void
-tls_connect(ch_binary_connection_t* conn, const char* host, tls_version min_version) {
+tls_connect(
+    ch_binary_connection_t* conn,
+    const char* tls_name,
+    tls_version min_version
+) {
     static int openssl_init_done = 0;
 
     if (!openssl_init_done) {
@@ -200,9 +209,19 @@ tls_connect(ch_binary_connection_t* conn, const char* host, tls_version min_vers
             errdetail("SSL_new failed")
         );
     }
-    SSL_set_tlsext_host_name(conn->ssl, host);
+    /*
+     * RFC 6066 forbids IP literals in SNI, so send it only for DNS names.
+     * SSL_set1_host below handles both: since OpenSSL 3.0 it matches an IP
+     * literal against the certificate's IP SANs.
+     */
+    ASN1_OCTET_STRING* ip = a2i_IPADDRESS(tls_name);
+    if (ip) {
+        ASN1_OCTET_STRING_free(ip);
+    } else {
+        SSL_set_tlsext_host_name(conn->ssl, tls_name);
+    }
     SSL_set_hostflags(conn->ssl, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
-    if (SSL_set1_host(conn->ssl, host) != 1) {
+    if (SSL_set1_host(conn->ssl, tls_name) != 1) {
         ereport(
             ERROR,
             errcode(ERRCODE_FDW_UNABLE_TO_ESTABLISH_CONNECTION),
@@ -264,11 +283,15 @@ ch_binary_connect(ch_connection_details* details) {
         conn->reset_cb.arg  = conn;
         MemoryContextRegisterResetCallback(cxt, &conn->reset_cb);
 
-        const char* host = details->host ? details->host : "127.0.0.1";
+        const char* host     = details->host ? details->host : "127.0.0.1";
+        const char* tls_name = ch_tls_name(details);
+
+        host     = ch_strip_ipv6_brackets(host);
+        tls_name = tls_name ? ch_strip_ipv6_brackets(tls_name) : host;
 
         conn->fd = tcp_connect(host, port);
         if (tls) {
-            tls_connect(conn, host, details->min_tls_version);
+            tls_connect(conn, tls_name, details->min_tls_version);
             chc_openssl_io_init(
                 &conn->openssl_state, &conn->io, conn->ssl, cancel_adapter, conn
             );

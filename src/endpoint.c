@@ -34,6 +34,33 @@ ch_is_cloud_host(const char* host) {
            ends_with(host, ".clickhouse-dev.com");
 }
 
+const char*
+ch_tls_name(const ch_connection_details* details) {
+    if (details->tls_server_name && details->tls_server_name[0] != '\0') {
+        return details->tls_server_name;
+    }
+    return details->host;
+}
+
+bool
+ch_bracket_ipv6_host(const char* host, char* buf, size_t len) {
+    /* No DNS name or IPv4 address has a colon, so one marks an IPv6 literal. */
+    bool bare = host[0] != '[' && strchr(host, ':') != NULL;
+
+    return snprintf(buf, len, "%s%s%s", bare ? "[" : "", host, bare ? "]" : "") <
+           (int)len;
+}
+
+const char*
+ch_strip_ipv6_brackets(const char* host) {
+    size_t len = strlen(host);
+
+    if (len > 2 && host[0] == '[' && host[len - 1] == ']') {
+        return pnstrdup(host + 1, len - 2);
+    }
+    return host;
+}
+
 void
 ch_resolve_endpoint(
     const ch_connection_details* details,
@@ -55,7 +82,17 @@ ch_resolve_endpoint(
         *out_port = port ? port : plain;
         *out_tls  = false;
         return;
-    default: /* CH_TLS_AUTO uses the host and port. */
+    default:
+        /*
+         * CH_TLS_AUTO. A TLS server name only has meaning with TLS, so
+         * setting one turns TLS on whatever the port.
+         */
+        if (details->tls_server_name && details->tls_server_name[0] != '\0') {
+            *out_port = port ? port : secure;
+            *out_tls  = true;
+            return;
+        }
+
         if (!port) {
             port = ch_is_cloud_host(details->host) ? secure : plain;
         }

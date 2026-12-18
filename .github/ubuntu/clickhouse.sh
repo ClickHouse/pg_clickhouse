@@ -44,6 +44,8 @@ if [ -n "$setting" ]; then
         "$setting" "$setting" > /etc/clickhouse-server/users.d/json.xml
 fi
 
+"$(dirname "$0")/tls.sh"
+
 printf "~~~~ Starting ClickHouse %s ~~~~\n" "$CH_VERSION"
 /etc/init.d/clickhouse-server start
 

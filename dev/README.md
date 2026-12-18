@@ -85,6 +85,17 @@ make installcheck TESTS=test/sql/import_lake.sql
 ./dev/runch stop
 ```
 
+## Test TLS Connections
+
+`test/sql/tls.sql` connects to ClickHouse over TLS with both drivers. It needs
+a ClickHouse server set up by `.github/ubuntu/tls.sh`, which CI runs before it
+starts ClickHouse. The script creates a self-signed certificate, turns on the
+TLS ports 8443 and 9440, and adds the certificate to the system trust store of
+Ubuntu, because pg_clickhouse verifies the server against the system CAs.
+
+Servers started by `runch` and `choci` are not set up this way, so the test
+skips itself there and passes with the output in `test/expected/tls_1.out`.
+
 ## Test with Sanitizers
 
 Use `sanitizers.sh` to run the tests on a Postgres built from source with

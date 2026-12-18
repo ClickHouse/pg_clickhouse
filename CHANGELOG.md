@@ -41,6 +41,15 @@ All notable changes to this project will be documented in this file. It uses the
     one the lowest, so Postgres often fetched and sorted the rows of a table
     to group itself instead of pushing down an aggregate. Costs in `EXPLAIN`
     output have changed ([#510]).
+*   Added the `tls_server_name` option to `CREATE SERVER` and `ALTER SERVER`
+    to set the name sent as TLS Server Name Indication (SNI) and matched
+    against the server certificate, so that `host` can be an IP address or a
+    DNS name that differs from the name on the certificate, such as a private
+    endpoint for a ClickHouse Cloud service. Defaults to the value from
+    `host`. Applies to both drivers, and the `secure` option's `auto` mode
+    uses TLS whenever `tls_server_name` is set. Both drivers now accept an
+    IPv6 address in `host` and `tls_server_name` with or without brackets, as
+    in `[::1]` or `::1` ([#462]).
 
 ### 🐞 Bug Fixes
 
@@ -156,6 +165,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#565 Apply conditions without table columns to joins in ClickHouse"
   [#567]: https://github.com/ClickHouse/pg_clickhouse/pull/567
     "ClickHouse/pg_clickhouse#567 Fix a crash when grouping and sorting by COALESCE over a cast to text"
+  [#462]: https://github.com/ClickHouse/pg_clickhouse/pull/462
+    "ClickHouse/pg_clickhouse#462 Add tls_server_name option for SNI independent of host"
 
 ## [v0.11.1] — 2026-11-09
 

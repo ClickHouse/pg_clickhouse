@@ -35,6 +35,13 @@ struct ch_http_connection_t {
     char* dbname;
     char* base_url;   /* Allocated by curl_url_get and freed by curl_free. */
     long ssl_version; /* Minimum CURLOPT_SSLVERSION, or DEFAULT when unset. */
+    /*
+     * CURLOPT_CONNECT_TO list, set only when tls_server_name differs from host:
+     * base_url then names the TLS server name (so SNI, certificate verification
+     * and the Host header use it) while this list redirects the TCP connection
+     * to the configured host and port. NULL otherwise.
+     */
+    struct curl_slist* connect_to;
     ch_server_version version;
     bool version_fetched; /* True after a version lookup, including failure. */
 };
@@ -45,6 +52,13 @@ struct ch_http_connection_t {
 
 #define DATABASE_HEADER "X-ClickHouse-Database"
 #define INITIAL_BUF_SIZE (64 * 1024)
+/*
+ * A DNS name (max 255 bytes) plus NUL. A bracketed IPv6 literal is shorter,
+ * since brackets are never added to a DNS name.
+ */
+#define CH_HTTP_HOST_LEN 256
+/* "::" + host + ":" + port (max 5 digits); the NUL is in CH_HTTP_HOST_LEN */
+#define CH_HTTP_CONNECT_TO_LEN (CH_HTTP_HOST_LEN + 8)
 
 static long curl_verbose     = 0;
 static bool curl_initialized = false;
@@ -87,10 +101,13 @@ curl_min_tls_version(tls_version v) {
 
 ch_http_connection_t*
 ch_http_connection(ch_connection_details* details, const char** error) {
-    CURLU* cu  = NULL;
-    char* host = details->host;
-    int port   = details->port;
+    CURLU* cu            = NULL;
+    const char* host     = details->host;
+    const char* tls_name = details->tls_server_name;
+    int port             = details->port;
     char port_buf[12];
+    char host_buf[CH_HTTP_HOST_LEN];
+    char tls_name_buf[CH_HTTP_HOST_LEN];
 
     ch_http_connection_t* conn = calloc(1, sizeof(ch_http_connection_t));
 
@@ -112,13 +129,48 @@ ch_http_connection(ch_connection_details* details, const char** error) {
         host = "localhost";
     }
 
+    *error = "host too long";
+    if (!ch_bracket_ipv6_host(host, host_buf, sizeof(host_buf))) {
+        goto cleanup;
+    }
+    host = host_buf;
+
     bool use_tls;
+    const char* url_host = host;
 
     ch_resolve_endpoint(details, CH_PORTS_HTTP, &port, &use_tls);
 
     snprintf(port_buf, sizeof(port_buf), "%d", port);
 
-    cu = curl_url();
+    /*
+     * When TLS is on and tls_server_name is set, put that name in the URL so
+     * curl sends it as SNI and verifies the certificate against it, and use
+     * CURLOPT_CONNECT_TO to dial the configured host instead. The empty source
+     * host and port ("::") match every request on this handle.
+     */
+    if (use_tls && tls_name && tls_name[0] != '\0') {
+        *error = "tls_server_name too long";
+        if (!ch_bracket_ipv6_host(tls_name, tls_name_buf, sizeof(tls_name_buf))) {
+            goto cleanup;
+        }
+
+        /* Compare the bracketed forms so "::1" and "[::1]" count as equal. */
+        if (strcmp(tls_name_buf, host) != 0) {
+            char connect_to[CH_HTTP_CONNECT_TO_LEN];
+
+            snprintf(connect_to, sizeof(connect_to), "::%s:%d", host, port);
+
+            *error           = "out of memory";
+            conn->connect_to = curl_slist_append(NULL, connect_to);
+            if (conn->connect_to == NULL) {
+                goto cleanup;
+            }
+            url_host = tls_name_buf;
+        }
+    }
+
+    *error = "out of memory";
+    cu     = curl_url();
     if (cu == NULL) {
         goto cleanup;
     }
@@ -127,7 +179,7 @@ ch_http_connection(ch_connection_details* details, const char** error) {
     *error = "could not build ClickHouse URL";
     if (curl_url_set(cu, CURLUPART_SCHEME, use_tls ? "https" : "http", 0) !=
             CURLUE_OK ||
-        curl_url_set(cu, CURLUPART_HOST, host, 0) != CURLUE_OK ||
+        curl_url_set(cu, CURLUPART_HOST, url_host, 0) != CURLUE_OK ||
         curl_url_set(cu, CURLUPART_PORT, port_buf, 0) != CURLUE_OK ||
         curl_url_set(cu, CURLUPART_PATH, "/", 0) != CURLUE_OK) {
         goto cleanup;
@@ -155,6 +207,7 @@ ch_http_connection(ch_connection_details* details, const char** error) {
 
 cleanup:
     curl_url_cleanup(cu);
+    curl_slist_free_all(conn->connect_to);
     free(conn->dbname);
     free(conn);
 
@@ -164,6 +217,7 @@ cleanup:
 void
 ch_http_close(ch_http_connection_t* conn) {
     curl_free(conn->base_url);
+    curl_slist_free_all(conn->connect_to);
     free(conn->dbname);
     free(conn);
 }
@@ -334,6 +388,10 @@ setup_curl(HttpStream* stream, const ch_http_request* req) {
 
     if (stream->conn->ssl_version != CURL_SSLVERSION_DEFAULT) {
         curl_easy_setopt(stream->curl, CURLOPT_SSLVERSION, stream->conn->ssl_version);
+    }
+
+    if (stream->conn->connect_to != NULL) {
+        curl_easy_setopt(stream->curl, CURLOPT_CONNECT_TO, stream->conn->connect_to);
     }
 
     if (stream->cancel) {
