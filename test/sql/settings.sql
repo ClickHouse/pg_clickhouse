@@ -117,17 +117,17 @@ $$;
 
 -- Insert on each driver and report the settings ClickHouse received.
 CREATE FUNCTION vec_settings_insert()
-RETURNS TABLE (driver text, max_insert_threads text, final_setting text)
+RETURNS TABLE (driver text, max_insert_block_size text, final_setting text)
 LANGUAGE plpgsql AS $$
 BEGIN
     INSERT INTO vec_settings_ins_bin VALUES (1, 1);
     INSERT INTO vec_settings_ins_http VALUES (1, 1);
     CALL clickhouse_perform('vec_settings_admin', 'SYSTEM FLUSH LOGS');
     RETURN QUERY SELECT 'binary',
-        vec_settings_seen('max_insert_threads', 'INSERT INTO %vec_settings_ins_bin%'),
+        vec_settings_seen('max_insert_block_size', 'INSERT INTO %vec_settings_ins_bin%'),
         vec_settings_seen('final', 'INSERT INTO %vec_settings_ins_bin%');
     RETURN QUERY SELECT 'http',
-        vec_settings_seen('max_insert_threads', 'INSERT INTO %vec_settings_ins_http%'),
+        vec_settings_seen('max_insert_block_size', 'INSERT INTO %vec_settings_ins_http%'),
         vec_settings_seen('final', 'INSERT INTO %vec_settings_ins_http%');
 END
 $$;
@@ -248,13 +248,13 @@ ALTER SERVER vec_settings_http_svr OPTIONS (DROP settings);
 
 -- Inserts use the same settings.
 SELECT * FROM vec_settings_insert();
-ALTER SERVER vec_settings_bin_svr OPTIONS (ADD settings 'max_insert_threads 2');
-ALTER SERVER vec_settings_http_svr OPTIONS (ADD settings 'max_insert_threads 2');
+ALTER SERVER vec_settings_bin_svr OPTIONS (ADD settings 'max_insert_block_size 2');
+ALTER SERVER vec_settings_http_svr OPTIONS (ADD settings 'max_insert_block_size 2');
 SELECT * FROM vec_settings_insert();
-ALTER FOREIGN TABLE vec_settings_ins_bin OPTIONS (ADD settings 'max_insert_threads 5');
-ALTER FOREIGN TABLE vec_settings_ins_http OPTIONS (ADD settings 'max_insert_threads 5');
+ALTER FOREIGN TABLE vec_settings_ins_bin OPTIONS (ADD settings 'max_insert_block_size 5');
+ALTER FOREIGN TABLE vec_settings_ins_http OPTIONS (ADD settings 'max_insert_block_size 5');
 SELECT * FROM vec_settings_insert();
-SET pg_clickhouse.session_settings = 'max_insert_threads 6';
+SET pg_clickhouse.session_settings = 'max_insert_block_size 6';
 SELECT * FROM vec_settings_insert();
 RESET pg_clickhouse.session_settings;
 ALTER SERVER vec_settings_bin_svr OPTIONS (DROP settings);

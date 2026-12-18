@@ -149,17 +149,17 @@ END
 $$;
 -- Insert on each driver and report the settings ClickHouse received.
 CREATE FUNCTION vec_settings_insert()
-RETURNS TABLE (driver text, max_insert_threads text, final_setting text)
+RETURNS TABLE (driver text, max_insert_block_size text, final_setting text)
 LANGUAGE plpgsql AS $$
 BEGIN
     INSERT INTO vec_settings_ins_bin VALUES (1, 1);
     INSERT INTO vec_settings_ins_http VALUES (1, 1);
     CALL clickhouse_perform('vec_settings_admin', 'SYSTEM FLUSH LOGS');
     RETURN QUERY SELECT 'binary',
-        vec_settings_seen('max_insert_threads', 'INSERT INTO %vec_settings_ins_bin%'),
+        vec_settings_seen('max_insert_block_size', 'INSERT INTO %vec_settings_ins_bin%'),
         vec_settings_seen('final', 'INSERT INTO %vec_settings_ins_bin%');
     RETURN QUERY SELECT 'http',
-        vec_settings_seen('max_insert_threads', 'INSERT INTO %vec_settings_ins_http%'),
+        vec_settings_seen('max_insert_block_size', 'INSERT INTO %vec_settings_ins_http%'),
         vec_settings_seen('final', 'INSERT INTO %vec_settings_ins_http%');
 END
 $$;
@@ -343,36 +343,36 @@ SET client_min_messages = warning;
 ALTER SERVER vec_settings_http_svr OPTIONS (DROP settings);
 -- Inserts use the same settings.
 SELECT * FROM vec_settings_insert();
- driver | max_insert_threads | final_setting 
---------+--------------------+---------------
- binary | <unset>            | 1
- http   | <unset>            | 1
+ driver | max_insert_block_size | final_setting 
+--------+-----------------------+---------------
+ binary | <unset>               | 1
+ http   | <unset>               | 1
 (2 rows)
 
-ALTER SERVER vec_settings_bin_svr OPTIONS (ADD settings 'max_insert_threads 2');
-ALTER SERVER vec_settings_http_svr OPTIONS (ADD settings 'max_insert_threads 2');
+ALTER SERVER vec_settings_bin_svr OPTIONS (ADD settings 'max_insert_block_size 2');
+ALTER SERVER vec_settings_http_svr OPTIONS (ADD settings 'max_insert_block_size 2');
 SELECT * FROM vec_settings_insert();
- driver | max_insert_threads | final_setting 
---------+--------------------+---------------
- binary | 2                  | 1
- http   | 2                  | 1
+ driver | max_insert_block_size | final_setting 
+--------+-----------------------+---------------
+ binary | 2                     | 1
+ http   | 2                     | 1
 (2 rows)
 
-ALTER FOREIGN TABLE vec_settings_ins_bin OPTIONS (ADD settings 'max_insert_threads 5');
-ALTER FOREIGN TABLE vec_settings_ins_http OPTIONS (ADD settings 'max_insert_threads 5');
+ALTER FOREIGN TABLE vec_settings_ins_bin OPTIONS (ADD settings 'max_insert_block_size 5');
+ALTER FOREIGN TABLE vec_settings_ins_http OPTIONS (ADD settings 'max_insert_block_size 5');
 SELECT * FROM vec_settings_insert();
- driver | max_insert_threads | final_setting 
---------+--------------------+---------------
- binary | 5                  | 1
- http   | 5                  | 1
+ driver | max_insert_block_size | final_setting 
+--------+-----------------------+---------------
+ binary | 5                     | 1
+ http   | 5                     | 1
 (2 rows)
 
-SET pg_clickhouse.session_settings = 'max_insert_threads 6';
+SET pg_clickhouse.session_settings = 'max_insert_block_size 6';
 SELECT * FROM vec_settings_insert();
- driver | max_insert_threads | final_setting 
---------+--------------------+---------------
- binary | 6                  | 1
- http   | 6                  | 1
+ driver | max_insert_block_size | final_setting 
+--------+-----------------------+---------------
+ binary | 6                     | 1
+ http   | 6                     | 1
 (2 rows)
 
 RESET pg_clickhouse.session_settings;
