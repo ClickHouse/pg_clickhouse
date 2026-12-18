@@ -3544,6 +3544,41 @@ add_foreign_grouping_paths(
 }
 
 /*
+ * window_has_run_condition
+ *		Whether the planner attached a run condition to a window of the query.
+ *
+ * Postgres 15 and 16 keep it in the WindowClause, later versions in the
+ * WindowFunc.
+ */
+static bool
+window_has_run_condition(PlannerInfo* root, PathTarget* window_target) {
+#if PG_VERSION_NUM >= 170000
+    ListCell* lc;
+    List* nodes = pull_var_clause(
+        (Node*)window_target->exprs,
+        PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS
+    );
+
+    foreach (lc, nodes) {
+        Node* node = (Node*)lfirst(lc);
+
+        if (IsA(node, WindowFunc) && ((WindowFunc*)node)->runCondition != NIL) {
+            return true;
+        }
+    }
+#elif PG_VERSION_NUM >= 150000
+    ListCell* lc;
+
+    foreach (lc, root->parse->windowClause) {
+        if (lfirst_node(WindowClause, lc)->runCondition != NIL) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
+/*
  * foreign_window_ok
  *		Assess whether window functions in the query are safe to push down.
  *
@@ -3568,6 +3603,28 @@ foreign_window_ok(PlannerInfo* root, RelOptInfo* window_rel) {
      * cannot be pushed down.
      */
     if (ofpinfo->local_conds) {
+        return false;
+    }
+
+    /*
+     * ClickHouse has no EXCLUDE in window frames, so such a window stays in
+     * Postgres.
+     */
+    foreach (lc, root->parse->windowClause) {
+        WindowClause* wc = lfirst_node(WindowClause, lc);
+
+        if (wc->frameOptions & FRAMEOPTION_EXCLUSION) {
+            return false;
+        }
+    }
+
+    /*
+     * Since Postgres 15 the planner turns a filter on a window function, such
+     * as "rn <= 3" over a subquery, into a run condition of the WindowAgg and
+     * drops it from the scan above. A foreign scan in place of the WindowAgg
+     * would lose that filter.
+     */
+    if (window_has_run_condition(root, window_target)) {
         return false;
     }
 
@@ -3868,6 +3925,24 @@ add_foreign_ordered_paths(
 }
 
 /*
+ * limit_const_ok
+ *		Whether a LIMIT or OFFSET expression is not a NULL or negative
+ *		constant. The parser coerces both to bigint.
+ */
+static bool
+limit_const_ok(Node* node) {
+    Const* c;
+
+    if (node == NULL || !IsA(node, Const)) {
+        return true;
+    }
+
+    c = (Const*)node;
+
+    return !c->constisnull && DatumGetInt64(c->constvalue) >= 0;
+}
+
+/*
  * add_foreign_final_paths
  *		Add foreign paths for performing the final processing remotely.
  *
@@ -3976,6 +4051,17 @@ add_foreign_final_paths(
      */
     if (!chfdw_is_foreign_expr(root, input_rel, (Expr*)parse->limitOffset, true) ||
         !chfdw_is_foreign_expr(root, input_rel, (Expr*)parse->limitCount, true)) {
+        return;
+    }
+
+    /*
+     * Leave to Postgres the forms that ClickHouse reads differently. WITH
+     * TIES is not deparsed. A NULL count or offset means no limit or no
+     * offset in Postgres, and is an error in ClickHouse. A negative one is an
+     * error in Postgres, and counts from the end in ClickHouse.
+     */
+    if (parse->limitOption == LIMIT_OPTION_WITH_TIES ||
+        !limit_const_ok(parse->limitCount) || !limit_const_ok(parse->limitOffset)) {
         return;
     }
 
