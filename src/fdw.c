@@ -4229,12 +4229,13 @@ clickhouse_fdw_handler(PG_FUNCTION_ARGS) {
 }
 
 /*
- * No-op function to use for the final function of a variadic function that
- * takes any number of values of any type.
+ * PostgreSQL skips the transition function for rows with NULL inputs. With no
+ * rows or only skipped rows, INITCOND still holds the aggregate name for the
+ * pushdown error.
  */
 Datum
 clickhouse_noop(PG_FUNCTION_ARGS) {
-    PG_RETURN_NULL();
+    return clickhouse_op_push_fail(fcinfo);
 }
 
 /*

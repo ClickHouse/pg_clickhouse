@@ -36,6 +36,11 @@ NOTICE:  SELECT uniqTheta(a) FROM agg_test: HV000 - pg_clickhouse: failed to pus
 NOTICE:  SELECT uniqTheta(a, b) FROM agg_test: HV000 - pg_clickhouse: failed to push down aggregate uniqTheta()
 NOTICE:  SELECT uniqTheta(a, b, c) FROM agg_test: HV000 - pg_clickhouse: failed to push down aggregate uniqTheta()
 NOTICE:  SELECT uniqTheta(a, b, c, d) FROM agg_test: HV000 - pg_clickhouse: failed to push down aggregate uniqTheta()
+NOTICE:  SELECT uniq(a) FROM agg_test WHERE false: HV000 - pg_clickhouse: failed to push down aggregate uniq()
+NOTICE:  SELECT uniqExact(NULL::int) FROM agg_test: HV000 - pg_clickhouse: failed to push down aggregate uniqExact()
+NOTICE:  SELECT uniq(a) OVER (), uniq(NULL::int) OVER () FROM agg_test: HV000 - pg_clickhouse: failed to push down aggregate uniq()
+NOTICE:  SELECT quantile(a) FROM agg_test WHERE false: HV000 - pg_clickhouse: failed to push down aggregate quantile()
+NOTICE:  SELECT quantileExact(0.5) WITHIN GROUP (ORDER BY a) FROM agg_test WHERE false: HV000 - pg_clickhouse: failed to push down aggregate quantileExact()
 NOTICE:   SELECT ch_push_agg_text('hello', 1) : HV000 - pg_clickhouse: failed to push down hello
 NOTICE:   SELECT ch_push_agg_text('goodbye', true) : HV000 - pg_clickhouse: failed to push down goodbye
 NOTICE:   SELECT ch_argmax('x'::text, 'x'::text, 3) : HV000 - pg_clickhouse: failed to push down aggregate argMax()
