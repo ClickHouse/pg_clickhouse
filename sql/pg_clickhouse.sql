@@ -62,8 +62,8 @@ CREATE FUNCTION ch_any_text(TEXT, "any") RETURNS TEXT
 AS 'MODULE_PATHNAME', 'clickhouse_op_push_fail'
 LANGUAGE C STRICT;
 
--- No-op functions used for aggregate final functions with specific types.
--- Allows their states to be text. Return NULL.
+-- Take text state and declare the required result type.
+-- Raise a pushdown error if PostgreSQL calls the final function.
 CREATE FUNCTION ch_noop_bigint(TEXT) RETURNS BIGINT
 AS 'MODULE_PATHNAME', 'clickhouse_noop'
 LANGUAGE C STRICT;
@@ -115,7 +115,7 @@ CREATE AGGREGATE quantile(float8 ORDER BY "any")
     SFUNC     = ch_any_text,            -- raises error
     INITCOND  = 'aggregate quantile()', -- what to push down
     STYPE     = TEXT,                   -- state type
-    FINALFUNC = ch_noop_float8_float8   -- returns NULL
+    FINALFUNC = ch_noop_float8_float8
 );
 
 CREATE AGGREGATE quantile("any")
@@ -123,7 +123,7 @@ CREATE AGGREGATE quantile("any")
     SFUNC     = ch_any_text,            -- raises error
     INITCOND  = 'aggregate quantile()', -- what to push down
     STYPE     = TEXT,                   -- state type
-    FINALFUNC = ch_noop_float8          -- returns NULL
+    FINALFUNC = ch_noop_float8
 );
 
 CREATE AGGREGATE quantileExact(float8 ORDER BY "any")
@@ -131,7 +131,7 @@ CREATE AGGREGATE quantileExact(float8 ORDER BY "any")
     SFUNC     = ch_any_text,                 -- raises error
     INITCOND  = 'aggregate quantileExact()', -- what to push down
     STYPE     = TEXT,                        -- state type
-    FINALFUNC = ch_noop_float8_float8        -- returns NULL
+    FINALFUNC = ch_noop_float8_float8
 );
 
 CREATE AGGREGATE quantileExact("any")
@@ -139,7 +139,7 @@ CREATE AGGREGATE quantileExact("any")
     SFUNC     = ch_any_text,                 -- raises error
     INITCOND  = 'aggregate quantileExact()', -- what to push down
     STYPE     = TEXT,                        -- state type
-    FINALFUNC = ch_noop_float8        -- returns NULL
+    FINALFUNC = ch_noop_float8
 );
 
 -- Variadic aggregates that take any number of arguments of any type and
@@ -149,7 +149,7 @@ CREATE AGGREGATE uniq(VARIADIC "any")
     SFUNC     = ch_push_agg_text,   -- raises error
     INITCOND  = 'aggregate uniq()', -- what to push down
     STYPE     = TEXT,               -- state type
-    FINALFUNC = ch_noop_bigint      -- returns NULL
+    FINALFUNC = ch_noop_bigint
 );
 
 CREATE AGGREGATE uniqExact(VARIADIC "any")

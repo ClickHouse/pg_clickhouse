@@ -54,6 +54,13 @@ BEGIN
         'SELECT uniqTheta(a, b, c) FROM agg_test',
         'SELECT uniqTheta(a, b, c, d) FROM agg_test',
 
+        -- No rows, NULL inputs, and window aggregates
+        'SELECT uniq(a) FROM agg_test WHERE false',
+        'SELECT uniqExact(NULL::int) FROM agg_test',
+        'SELECT uniq(a) OVER (), uniq(NULL::int) OVER () FROM agg_test',
+        'SELECT quantile(a) FROM agg_test WHERE false',
+        'SELECT quantileExact(0.5) WITHIN GROUP (ORDER BY a) FROM agg_test WHERE false',
+
         -- Functions
         $$ SELECT ch_push_agg_text('hello', 1) $$,
         $$ SELECT ch_push_agg_text('goodbye', true) $$,
