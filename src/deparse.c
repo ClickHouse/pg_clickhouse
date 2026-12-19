@@ -28,6 +28,7 @@
 #include "common/string.h"
 #include "fmgr.h"
 #include "lib/stringinfo.h"
+#include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/nodes.h"
@@ -45,6 +46,7 @@
 #include "utils/datetime.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/pg_locale.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
 #include "utils/typcache.h"
@@ -944,6 +946,62 @@ is_interval_param_op(OpExpr* oe) {
 }
 
 /*
+ * Most string-handling functions to pushdown determined by CHAR_FUNC in
+ * custom_types.c, but since C collation in UTF8 encoded database still uses
+ * ASCII case conversion, handling uppercase and lowercase functions is a bit
+ * more complicated, so we do it here.
+ */
+static const char*
+case_func(FuncExpr* fe) {
+    bool lower = fe->funcid == F_LOWER_TEXT;
+    if (!OidIsValid(fe->inputcollid)) {
+        return NULL;
+    }
+#if PG_VERSION_NUM >= 180000
+    if (pg_newlocale_from_collation(fe->inputcollid)->ctype_is_c) {
+#else
+    if (lc_ctype_is_c(fe->inputcollid)) {
+#endif
+        return lower ? "lower" : "upper";
+    }
+    if (GetDatabaseEncoding() == PG_UTF8) {
+        return lower ? "lowerUTF8" : "upperUTF8";
+    }
+    return NULL;
+}
+
+/*
+ * ClickHouse's trim functions work only with bytes, so we map trim functions
+ * to ClickHouse RE2 functions in order to preserve UTF-8 character semantics.
+ * But not all characters can be handled this way. This function thus returns
+ * the characters to be trimmed in fe, escaped for RE2 character class, only if
+ * it's a constant string that only contains UTF-8 characters.
+ */
+static char*
+trim_set(FuncExpr* fe) {
+    Node* arg = lsecond(fe->args);
+    if (!IsA(arg, Const) || ((Const*)arg)->constisnull) {
+        return NULL;
+    }
+    char* chars = TextDatumGetCString(((Const*)arg)->constvalue);
+    /* RE2 reads pattern as UTF-8 */
+    if (*chars == '\0' || (GetDatabaseEncoding() != PG_UTF8 && !pg_is_ascii(chars))) {
+        return NULL;
+    }
+
+    StringInfoData set;
+    initStringInfo(&set);
+    for (const char* c = chars; *c; c++) {
+        if (strchr("\\[]^-", *c)) {
+            appendStringInfoChar(&set, '\\');
+        }
+        appendStringInfoChar(&set, *c);
+    }
+
+    return set.data;
+}
+
+/*
  * Check if expression is safe to execute remotely, and return true if so.
  *
  * We must check that the expression contains only node types we can deparse,
@@ -1084,6 +1142,24 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
          */
         if (!chfdw_is_shippable(node, fe->funcid, ProcedureRelationId, fpinfo, &cdef)) {
             return false;
+        }
+
+        switch (fe->funcid) {
+        case F_LOWER_TEXT:
+        case F_UPPER_TEXT:
+            if (!case_func(fe)) {
+                return false;
+            }
+            break;
+        case F_BTRIM_TEXT_TEXT:
+        case F_LTRIM_TEXT_TEXT:
+        case F_RTRIM_TEXT_TEXT:
+            if (!trim_set(fe)) {
+                return false;
+            }
+            break;
+        default:
+            break;
         }
 
         /*
@@ -4692,6 +4768,35 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
         deparseExpr((Expr*)linitial(node->args), context);
         appendStringInfo(buf, ", 6, %s)", QUOTED_TZ);
         return;
+    case F_LOWER_TEXT:
+    case F_UPPER_TEXT:
+        appendStringInfo(buf, "%s(", case_func(node));
+        deparseExpr((Expr*)linitial(node->args), context);
+        appendStringInfoChar(buf, ')');
+        return;
+    case F_BTRIM_TEXT_TEXT:
+    case F_LTRIM_TEXT_TEXT:
+    case F_RTRIM_TEXT_TEXT: {
+        char* set  = trim_set(node);
+        bool left  = node->funcid != F_RTRIM_TEXT_TEXT;
+        bool right = node->funcid != F_LTRIM_TEXT_TEXT;
+
+        /* RE2 matches two anchored patterns faster than their alternation */
+        appendStringInfoString(buf, right ? "replaceRegexpOne(" : "");
+        appendStringInfoString(buf, left ? "replaceRegexpOne(" : "");
+        deparseExpr((Expr*)linitial(node->args), context);
+        if (left) {
+            appendStringInfoString(buf, ", ");
+            deparseStringLiteral(buf, psprintf("\\A[%s]+", set));
+            appendStringInfoString(buf, ", '')");
+        }
+        if (right) {
+            appendStringInfoString(buf, ", ");
+            deparseStringLiteral(buf, psprintf("[%s]+\\z", set));
+            appendStringInfoString(buf, ", '')");
+        }
+        return;
+    }
     default:
         break;
     }
@@ -5005,7 +5110,9 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
         }
         case CF_RIGHT:
             /* ClickHouse before 25.1 returns whole string for negative constant */
-            appendStringInfoString(buf, "rightUTF8(");
+            appendStringInfoString(
+                buf, GetDatabaseEncoding() == PG_UTF8 ? "rightUTF8(" : "right("
+            );
             deparseExpr(linitial(node->args), context);
             appendStringInfoString(buf, ", materialize(");
             deparseExpr(lsecond(node->args), context);

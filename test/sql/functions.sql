@@ -289,6 +289,14 @@ SELECT ltrim(val) AS a, btrim(val) AS b, rtrim(val) AS c FROM t4 GROUP BY a,b,c 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ltrim(val, 'av') AS a, btrim(val, '1l2') AS b, rtrim(val, 'l1') AS c FROM t4 GROUP BY a,b,c ORDER BY a;
 SELECT ltrim(val, 'av') AS a, btrim(val, '1l2') AS b, rtrim(val, 'l1') AS c FROM t4 GROUP BY a,b,c ORDER BY a;
 
+-- Trim sets match whole characters, so è must not strip é's lead byte
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT val FROM t4 WHERE btrim('-\è' || val || ']^è', 'è]\[^-') = val AND ltrim('é' || val, 'è') = 'é' || val ORDER BY val;
+SELECT val FROM t4 WHERE btrim('-\è' || val || ']^è', 'è]\[^-') = val AND ltrim('é' || val, 'è') = 'é' || val ORDER BY val;
+-- Non-constant set stays local
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT val FROM t4 WHERE rtrim(val, val) = '';
+
 EXPLAIN (VERBOSE, COSTS OFF) SELECT strpos(val, 'val') AS a FROM t4 GROUP BY a ORDER BY a;
 SELECT strpos(val, 'val') AS a FROM t4 GROUP BY a ORDER BY a;
 
@@ -811,10 +819,17 @@ SELECT crc32(val::bytea) c FROM t4 GROUP BY c ORDER BY c;
 SELECT crc32(val::bytea) c FROM t4 GROUP BY c ORDER BY c;
 \endif
 
--- lower(text) / upper(text) push down as lowerUTF8 / upperUTF8.
+-- lower(text) / upper(text) push down as lower / upper under C encoding, as
+-- lowerUTF8 / upperUTF8 otherwise.
 CALL clickhouse_perform('functions_admin', $$
     INSERT INTO functions_test.t4 VALUES ('VAL3'), ('Mixed')
 $$);
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT val FROM t4 WHERE lower(val COLLATE "C") = 'val3';
+SELECT val FROM t4 WHERE lower(val COLLATE "C") = 'val3';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT val FROM t4 WHERE upper(val COLLATE "C") = 'VAL1';
+SELECT val FROM t4 WHERE upper(val COLLATE "C") = 'VAL1';
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT val FROM t4 WHERE lower(val) = 'val3';
 SELECT val FROM t4 WHERE lower(val) = 'val3';

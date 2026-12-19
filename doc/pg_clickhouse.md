@@ -1891,7 +1891,9 @@ GRANT USAGE ON FOREIGN SERVER server TO ch_admin;
 
 `pg_clickhouse` pushes down a subset of the PostgreSQL builtin functions used
 in conditionals (`HAVING` and `WHERE` clauses). That subset maps to ClickHouse
-equivalents as follows:
+equivalents as follows, with functions named `*UTF8` replaced by their byte
+counterparts in single-byte database encodings such as `SQL_ASCII` and
+evaluated locally in other multibyte encodings:
 
 *   `abs`: [abs]
 *   `factorial`: [factorial]
@@ -1963,12 +1965,20 @@ equivalents as follows:
 *   `array_shuffle`: [arrayShuffle]
 *   `array_sample`: [arrayRandomSample]
 *   `array_sort`: [arraySort] / [arrayReverseSort]
-*   `btrim`: [trimBoth]
-*   `ltrim`: [trimLeft]
-*   `rtrim`: [trimRight]
+*   `btrim(text)`: [trimBoth]
+*   `ltrim(text)`: [trimLeft]
+*   `rtrim(text)`: [trimRight]
+*   `btrim`, `ltrim`, and `rtrim` with a second argument require a nonempty
+    constant for pushdown. In non-UTF-8 databases, that constant must contain
+    only ASCII characters. Otherwise, PostgreSQL trims the string locally.
+    *   `btrim(text, characters)`: [replaceRegexpAll]
+    *   `ltrim(text, characters)` & `rtrim(text, characters)`: [replaceRegexpOne]
 *   `concat_ws`: [concatWithSeparator]
-*   `lower(text)`: [lowerUTF8]
-*   `upper(text)`: [upperUTF8]
+*   `lower(text)` & `upper(text)`:
+    *   [lower] & [upper] when the collation uses `C` or `POSIX` rules for
+        case conversion
+    *   [lowerUTF8] & [upperUTF8] for other collations in UTF-8 databases
+    *   Otherwise, PostgreSQL runs both functions locally
 *   `substring(text, ...)` & `substr(text, ...)`: [substringUTF8]
 *   `substring(bytea, ...)` & `substr(bytea, ...)`: [substring]
 *   `length(text)`, `char_length(text)` & `character_length(text)`:
@@ -2775,6 +2785,8 @@ Copyright (c) 2025-2026, ClickHouse.
     "ClickHouse Docs: lowerUTF8"
   [upperUTF8]: https://clickhouse.com/docs/sql-reference/functions/string-functions#upperutf8
     "ClickHouse Docs: upperUTF8"
+  [upper]: https://clickhouse.com/docs/sql-reference/functions/string-functions#upper
+    "ClickHouse Docs: upper"
   [substringUTF8]: https://clickhouse.com/docs/sql-reference/functions/string-functions#substringutf8
     "ClickHouse Docs: substringUTF8"
   [substring]: https://clickhouse.com/docs/sql-reference/functions/string-functions#substring

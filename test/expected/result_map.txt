@@ -139,6 +139,15 @@ engines.sql
 ------------|-------------
  23+        | engines.out
 
+encoding.sql
+------------
+
+ Postgres Encoding | File
+-------------------|---------------------
+ UTF8              | encoding.out
+ SQL_ASCII         | encoding_1.out
+ other             | encoding_2.out (test aborts)
+
 functions.sql
 -------------
 

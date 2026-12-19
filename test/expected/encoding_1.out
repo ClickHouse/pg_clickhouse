@@ -147,6 +147,18 @@ SELECT * FROM encoding_http.things ORDER BY id;
   6 | invalid 2-octet sequence | a√(b
 (6 rows)
 
+-- Check that ClickHouse counts characters in UTF-8 and bytes in SQL_ASCII.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM encoding_bin.things
+ WHERE length(value) = 3 AND left(value, 1) = 'a' AND right(value, 1) = 'n'
+   AND strpos(value, 'n') = 3 AND lower(name) = 'valid' AND btrim(name, 'vd') = 'ali';
+                                                                                                                                                  QUERY PLAN                                                                                                                                                   
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan on encoding_bin.things
+   Output: id
+   Remote SQL: SELECT id FROM encoding_test.things WHERE ((length(value) = 3)) AND ((position(value, 'n') = 3)) AND ((left(value, 1) = 'a')) AND ((right(value, materialize(1)) = 'n')) AND ((lower(name) = 'valid')) AND ((replaceRegexpOne(replaceRegexpOne(name, '\\A[vd]+', ''), '[vd]+\\z', '') = 'ali'))
+(3 rows)
+
 -- Invalid encoding_check.
 ALTER SERVER encoding_bin_svr OPTIONS (SET encoding_check 'nonesuch');
 ERROR:  invalid value for option "encoding_check": "nonesuch"

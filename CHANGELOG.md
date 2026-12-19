@@ -127,6 +127,11 @@ All notable changes to this project will be documented in this file. It uses the
     broke reads of `JSON` columns. A failed lookup is now retried, and a
     `default_format` setting of the ClickHouse user no longer makes the lookup
     fail. Thanks to Rami Abdelrazzaq for the fix ([#630])!
+*   Fixed incorrect results when Postgres pushed string functions down to
+    ClickHouse. `lower()` and `upper()` now only change ASCII under `C`/`POSIX`
+    collations. Functions such as `length()` and `substring()` count characters
+    correctly in non-UTF-8 databases. `ltrim()`, `rtrim()`, and `btrim()`
+    no longer split UTF-8 characters ([#624]).
 
 ### 🚀 Distribution
 
@@ -193,6 +198,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#625 Don't crash on a window function over an aggregate with no GROUP BY"
   [#630]: https://github.com/ClickHouse/pg_clickhouse/issues/630
     "ClickHouse/pg_clickhouse#630 Don't cache a failed http server version lookup"
+  [#624]: https://github.com/ClickHouse/pg_clickhouse/pull/624
+    "ClickHouse/pg_clickhouse#624 Account for collation and encoding in string function pushdown"
 
 ## [v0.11.1] — 2026-11-09
 
