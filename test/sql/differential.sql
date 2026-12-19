@@ -291,7 +291,7 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('float to numeric',      '#557', $q$SELECT id, f::numeric FROM nums WHERE id <= 7 GROUP BY 1, 2$q$, NULL),
 ('like backslash',        '#558', $q$SELECT id FROM strs WHERE t LIKE 'h\ello'$q$, NULL),
 ('string_to_array',       '#559', $q$SELECT id, string_to_array(t, ' ') FROM strs GROUP BY 1, 2$q$, NULL),
-('array_fill',            '#560', $q$SELECT id FROM arrs WHERE array_fill(id, ARRAY[2]) = ARRAY[1, 1]$q$, NULL),
+('array_fill',            NULL, $q$SELECT id FROM arrs WHERE array_fill(id, ARRAY[2]) = ARRAY[1, 1]$q$, NULL),
 ('nan comparison',        '#561', $q$SELECT id FROM floats WHERE f > 2$q$, NULL),
 ('var_pop',               '#562', $q$SELECT var_pop(val) FROM spread$q$, NULL),
 ('avg',                   '#568', $q$SELECT avg(i), avg(n) FROM nums WHERE id <= 7$q$, NULL);

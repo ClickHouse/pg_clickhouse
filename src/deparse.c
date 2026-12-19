@@ -748,6 +748,24 @@ op_expr_never_null(OpExpr* op, foreign_glob_cxt* glob_cxt) {
 }
 
 /*
+ * ClickHouse's arrayWithConstant takes a single non-null length.
+ * Read it from a constant dimensions array such as ARRAY[2].
+ */
+static bool
+array_fill_length(Expr* dims, int32* length) {
+    if (!IsA(dims, Const) || ((Const*)dims)->constisnull) {
+        return false;
+    }
+
+    ArrayType* a = DatumGetArrayTypeP(((Const*)dims)->constvalue);
+    if (ARR_NDIM(a) != 1 || ARR_DIMS(a)[0] != 1 || ARR_HASNULL(a)) {
+        return false;
+    }
+    *length = *(int32*)ARR_DATA_PTR(a);
+    return true;
+}
+
+/*
  * What is known at plan time about NULL elements in a ScalarArrayOpExpr's
  * right-hand array.
  */
@@ -1110,6 +1128,12 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             if (dimension->constisnull || DatumGetInt32(dimension->constvalue) != 1) {
                 return false;
             }
+        }
+
+        int32 fill_length;
+        if (cdef && cdef->cf_type == CF_ARRAY_FILL &&
+            !array_fill_length(lsecond(fe->args), &fill_length)) {
+            return false;
         }
 
         /*
@@ -5038,14 +5062,19 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
             return;
         }
 
-        case CF_ARRAY_FILL:
-            /* arrayWithConstant(n, val): swap args */
-            appendStringInfoChar(buf, '(');
-            deparseExpr((Expr*)list_nth(node->args, 1), context);
-            appendStringInfoString(buf, ", ");
+        case CF_ARRAY_FILL: {
+            int32 length;
+
+            if (!array_fill_length(lsecond(node->args), &length)) {
+                elog(
+                    ERROR, "array_fill pushdown requires one constant non-null length"
+                );
+            }
+            appendStringInfo(buf, "(%d, ", length);
             deparseExpr((Expr*)linitial(node->args), context);
             appendStringInfoChar(buf, ')');
             return;
+        }
         case CF_TO_CHAR: {
             /*
              * formatDateTime(ts, '<translated fmt>'). Shippability
