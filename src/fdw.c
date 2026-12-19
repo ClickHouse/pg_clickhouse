@@ -4229,12 +4229,12 @@ clickhouse_fdw_handler(PG_FUNCTION_ARGS) {
 }
 
 /*
- * No-op function to use for the final function of a variadic function that
- * takes any number of values of any type.
+ * Final function for ClickHouse-only aggregates. Raise a pushdown error if
+ * PostgreSQL has no input rows or skips them all because of NULL arguments.
  */
 Datum
 clickhouse_noop(PG_FUNCTION_ARGS) {
-    PG_RETURN_NULL();
+    return clickhouse_op_push_fail(fcinfo);
 }
 
 /*

@@ -171,6 +171,19 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, vals FROM t1 WHERE array_prepend(99, vals) = ARRAY[99,10,20,30];
 SELECT id, vals FROM t1 WHERE array_prepend(99, vals) = ARRAY[99,10,20,30];
 
+-- Push down array_fill with a single constant length.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM t1 WHERE array_fill(id, ARRAY[2]) = ARRAY[1, 1];
+SELECT id FROM t1 WHERE array_fill(id, ARRAY[2]) = ARRAY[1, 1];
+
+-- Keep array_fill local for multiple or row-dependent dimensions.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM t1 WHERE array_fill(id, ARRAY[1, 1]) = '{{1}}';
+SELECT id FROM t1 WHERE array_fill(id, ARRAY[1, 1]) = '{{1}}';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM t1 WHERE array_fill(7, ARRAY[id]) = ARRAY[7, 7];
+SELECT id FROM t1 WHERE array_fill(7, ARRAY[id]) = ARRAY[7, 7];
+
 -- string_to_array → splitByString
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, list FROM t1 WHERE string_to_array(list, '-') = ARRAY['aa','bb','cc'];
