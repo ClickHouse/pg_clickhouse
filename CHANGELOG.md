@@ -114,6 +114,9 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed ClickHouse errors when pushing down `array_fill()`. ClickHouse now
     receives a single constant, non-null length. Postgres evaluates other
     cases locally ([#623]).
+*   Fixed silent `NULL` results when Postgres runs ClickHouse-only aggregates
+    such as `uniq()` and `quantile()` locally with no rows or only `NULL`
+    inputs. These cases now raise a pushdown error ([#622]).
 
 ### 🚀 Distribution
 
@@ -172,6 +175,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#462 Add tls_server_name option for SNI independent of host"
   [#623]: https://github.com/ClickHouse/pg_clickhouse/pull/623
     "ClickHouse/pg_clickhouse#623 Prevent incorrect array_fill pushdown with non-constants or multi-dimensional arrays"
+  [#622]: https://github.com/ClickHouse/pg_clickhouse/pull/622
+    "ClickHouse/pg_clickhouse#622 Have clickhouse_noop raise error instead of return NULL"
 
 ## [v0.11.1] — 2026-11-09
 
