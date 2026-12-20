@@ -3655,6 +3655,11 @@ add_foreign_window_paths(
     Cost startup_cost;
     Cost total_cost;
 
+    /* Looking up an aggregate as a table would crash */
+    if (IS_UPPER_REL(input_rel)) {
+        return;
+    }
+
     /* Save the input_rel as outerrel in fpinfo */
     fpinfo->outerrel = input_rel;
 

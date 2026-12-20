@@ -413,6 +413,10 @@ WINDOW w AS (PARTITION BY entity_id ORDER BY ts_event
              ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
 ORDER BY entity_id, ts_event;
 
+-- Window over ungrouped aggregate runs locally
+EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)
+SELECT sum(count(*)) OVER () FROM wf_bin.events;
+
 -- Clean up.
 CALL clickhouse_perform('wf_admin', 'DROP DATABASE IF EXISTS wf_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER wf_bin_svr;

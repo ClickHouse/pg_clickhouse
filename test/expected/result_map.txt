@@ -413,7 +413,8 @@ window_functions.sql
 
  Postgres | File
 ----------|------------------------
- 14-19    | window_functions.out
+ 18-19    | window_functions.out
+ 14-17    | window_functions_6.out
 
  ClickHouse | File
 ------------|----------------------------

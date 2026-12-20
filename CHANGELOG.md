@@ -117,6 +117,8 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed silent `NULL` results when Postgres runs ClickHouse-only aggregates
     such as `uniq()` and `quantile()` locally with no rows or only `NULL`
     inputs. These cases now raise a pushdown error ([#622]).
+*   Fixed crash on window function over an aggregate with no `GROUP BY`,
+    executing locally instead ([#625]).
 
 ### 🚀 Distribution
 
@@ -177,6 +179,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#623 Prevent incorrect array_fill pushdown with non-constants or multi-dimensional arrays"
   [#622]: https://github.com/ClickHouse/pg_clickhouse/pull/622
     "ClickHouse/pg_clickhouse#622 Have clickhouse_noop raise error instead of return NULL"
+  [#625]: https://github.com/ClickHouse/pg_clickhouse/pull/625
+    "ClickHouse/pg_clickhouse#625 Don't crash on a window function over an aggregate with no GROUP BY"
 
 ## [v0.11.1] — 2026-11-09
 
