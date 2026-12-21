@@ -63,6 +63,10 @@ case "$1" in
         ;;
     start)
         version="${2:-latest}"
+        # Starting with 26.12 use the-ubuntu image so there is a shell for seed.sh.
+        if [ -z "$2" ] || [ "$2" = "latest" ] || [ "$(perl -e "print '$2'+0 >= 26.12 ? 1 : 0")" -eq 1 ]; then
+            version="$version-ubuntu"
+        fi
         stop
         cfg_base="$(cfg_file "$version")"
         printf 'Starting ClickHouse %s\n' "$version"
