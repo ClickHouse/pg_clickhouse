@@ -43,7 +43,7 @@ struct ch_http_connection_t {
      */
     struct curl_slist* connect_to;
     ch_server_version version;
-    bool version_fetched; /* True after a version lookup, including failure. */
+    bool version_fetched; /* True once a version lookup has succeeded. */
 };
 
 #ifndef CURL_WRITEFUNC_ERROR
@@ -740,8 +740,8 @@ ch_http_copy_error(char* buf, size_t bufsize, const char* data, size_t len) {
 
 /*
  * Fetches and caches the ClickHouse server version via SELECT version().
- * Returns zeros when the version cannot be determined; a failed lookup counts
- * as fetched, so it is not retried.
+ * Returns zeros when the version cannot be determined. A failed lookup is not
+ * cached, so the next call tries again.
  */
 ch_server_version
 ch_http_server_version(ch_http_connection_t* conn, ch_cancel_check cancel) {
@@ -752,11 +752,11 @@ ch_http_server_version(ch_http_connection_t* conn, ch_cancel_check cancel) {
     }
 
     if (!conn->version_fetched) {
-        ch_query query            = { .sql = "SELECT version()" };
+        /* The user's default_format setting must not change the output. */
+        ch_query query            = { .sql = "SELECT version() FORMAT TabSeparated" };
         const ch_http_request req = { .query = &query, .cancel = cancel };
         HttpStream* stream        = ch_http_stream_begin(conn, &req);
 
-        conn->version_fetched = true;
         if (stream != NULL) {
             if (ch_http_status_ok(stream->http_status) && stream->write_pos > 0) {
                 int parsed, v_tweak;
@@ -785,6 +785,8 @@ ch_http_server_version(ch_http_connection_t* conn, ch_cancel_check cancel) {
                 if (parsed < 2) {
                     /* Version string probably trash; zero out. */
                     conn->version = none;
+                } else {
+                    conn->version_fetched = true;
                 }
             }
             ch_http_stream_end(stream);

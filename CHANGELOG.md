@@ -122,6 +122,11 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed an `unexpected expression in subquery output` error for a `FULL JOIN`
     with a filtered input on Postgres 16 and later. Thanks to Shichao Jin for
     the PR ([#629])!
+*   Fixed the `http` driver keeping ClickHouse version 0.0.0 for the life of a
+    connection after a failed version lookup, which turned off pushdown and
+    broke reads of `JSON` columns. A failed lookup is now retried, and a
+    `default_format` setting of the ClickHouse user no longer makes the lookup
+    fail. Thanks to Rami Abdelrazzaq for the fix ([#630])!
 
 ### 🚀 Distribution
 
@@ -184,6 +189,10 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#622 Have clickhouse_noop raise error instead of return NULL"
   [#629]: https://github.com/ClickHouse/pg_clickhouse/issues/629
     "ClickHouse/pg_clickhouse#629 Find the columns of a filtered FULL JOIN input by table and column"
+  [#625]: https://github.com/ClickHouse/pg_clickhouse/pull/625
+    "ClickHouse/pg_clickhouse#625 Don't crash on a window function over an aggregate with no GROUP BY"
+  [#630]: https://github.com/ClickHouse/pg_clickhouse/issues/630
+    "ClickHouse/pg_clickhouse#630 Don't cache a failed http server version lookup"
 
 ## [v0.11.1] — 2026-11-09
 

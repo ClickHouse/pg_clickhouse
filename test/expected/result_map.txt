@@ -102,6 +102,18 @@ deparse_checks.sql
 ------------|--------------------
  23+        | deparse_checks.out
 
+direct_query_functions.out
+--------------------------
+
+ Postgres | File
+----------|----------------------------
+ 14-19    | direct_query_functions.out
+
+ ClickHouse | File
+------------|------------------------------
+ 24+        | direct_query_functions.out
+ 23         | docs_offload_partition_1.out
+
 docs_offload_partition.sql
 --------------------------
 
