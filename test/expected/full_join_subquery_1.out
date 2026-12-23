@@ -1,0 +1,16 @@
+-- A FULL JOIN with a filtered input runs in ClickHouse with that input as a
+-- subquery, and the columns above the join must find their place in the
+-- subquery output. No EXPLAIN here: the plan depends on the version of
+-- Postgres, the result must not.
+CREATE SERVER fjs_admin FOREIGN DATA WRAPPER clickhouse_fdw;
+CREATE USER MAPPING FOR CURRENT_USER SERVER fjs_admin;
+-- ClickHouse before 26.3 rejects the column alias list after a subquery.
+SELECT clickhouse_server_version('fjs_admin') AS ch_version \gset
+SELECT (split_part(:'ch_version', '.', 1)::int,
+        split_part(:'ch_version', '.', 2)::int) < (26, 3) AS no_ch263 \gset
+\if :no_ch263
+\echo 'SKIP: A FULL JOIN subquery requires ClickHouse 26.3 or higher'
+SKIP: A FULL JOIN subquery requires ClickHouse 26.3 or higher
+DROP USER MAPPING FOR CURRENT_USER SERVER fjs_admin;
+DROP SERVER fjs_admin;
+\quit

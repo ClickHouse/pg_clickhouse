@@ -7451,7 +7451,15 @@ get_relation_column_alias_ids(
     /* Get the column alias ID */
     i = 1;
     foreach (lc, foreignrel->reltarget->exprs) {
-        if (equal(lfirst(lc), (Node*)node)) {
+        Node* expr = (Node*)lfirst(lc);
+
+        /*
+         * Compare the table and the column only. A Var above an outer join
+         * has varnullingrels, which a Var in the relation's target does not,
+         * so equal() would not match them.
+         */
+        if (IsA(expr, Var) && ((Var*)expr)->varno == node->varno &&
+            ((Var*)expr)->varattno == node->varattno) {
             *colno = i;
             return;
         }
