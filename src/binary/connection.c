@@ -13,6 +13,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -353,7 +354,20 @@ ch_binary_connect(ch_connection_details* details) {
 
 bool
 ch_binary_is_broken(const ch_binary_connection_t* conn) {
-    return conn ? conn->broken : false;
+    if (!conn) {
+        return false;
+    }
+    if (conn->broken) {
+        return true;
+    }
+
+    /*
+     * ClickHouse doesn't send data between queries;
+     * treat any socket event as a disconnect.
+     */
+    struct pollfd pfd = { .fd = conn->fd, .events = POLLIN };
+
+    return poll(&pfd, 1, 0) > 0;
 }
 
 /*

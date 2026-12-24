@@ -34,9 +34,8 @@ extern void
 ch_binary_close(ch_binary_connection_t* conn);
 
 /*
- * Returns true if connection encountered an unrecoverable error
- * (server exception, IO failure, mid-protocol break). Callers should
- * drop cached connection instead of reusing it.
+ * Return true if an error or disconnect prevents reuse.
+ * Check only between queries. Unread results can make connection look closed.
  */
 extern bool
 ch_binary_is_broken(const ch_binary_connection_t* conn);

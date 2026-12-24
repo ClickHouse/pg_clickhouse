@@ -137,6 +137,8 @@ All notable changes to this project will be documented in this file. It uses the
     `CET`, `EET`, `MET`, and `WET`, as in Postgres. Handle conversions in
     Postgres when the time zone can vary by row or has no ClickHouse
     equivalent ([#632]).
+*   When ClickHouse closes an idle connection, the `binary` driver now
+    reconnects instead of failing with `Broken pipe` ([#631]).
 
 ### 🚀 Distribution
 
@@ -205,8 +207,10 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#630 Don't cache a failed http server version lookup"
   [#624]: https://github.com/ClickHouse/pg_clickhouse/pull/624
     "ClickHouse/pg_clickhouse#624 Account for collation and encoding in string function pushdown"
-  [#632]: https://github.com/ClickHouse/pg_clickhouse/pull/632/changes
+  [#632]: https://github.com/ClickHouse/pg_clickhouse/pull/632
     "ClickHouse/pg_clickhouse#632 Fix AT TIME ZONE with UTC offsets and abbreviations"
+  [#631]: https://github.com/ClickHouse/pg_clickhouse/pull/631
+    "ClickHouse/pg_clickhouse#631 Reconnect after ClickHouse closes an idle connection"
 
 ## [v0.11.1] — 2026-11-09
 
