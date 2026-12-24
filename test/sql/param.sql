@@ -1,4 +1,5 @@
 SET datestyle = 'ISO';
+\i test/include/normalize.sql
 -- Create servers for each engine.
 CREATE SERVER param_bin_svr FOREIGN DATA WRAPPER clickhouse_fdw
     OPTIONS(driver 'binary');
@@ -156,7 +157,7 @@ CALL clickhouse_perform('param_admin', 'RENAME TABLE param_test.t1 TO param_test
 ALTER FOREIGN TABLE bin_test.ft1 OPTIONS (SET table_name 'ft1');
 
 -- implicit parameter
-EXPLAIN (VERBOSE, COSTS OFF) SELECT c1, c2 FROM bin_test.ft1 WHERE c1 = (SELECT 4);
+SELECT * FROM pg_temp.remote_sql($$SELECT c1, c2 FROM bin_test.ft1 WHERE c1 = (SELECT 4)$$);
 SELECT c1, c2 FROM bin_test.ft1 WHERE c1 = (SELECT 4);
 
 -- UUID, fractional timestamp, and pre-1970 date parameters
@@ -325,7 +326,7 @@ CALL clickhouse_perform('param_admin', 'RENAME TABLE param_test.t1 TO param_test
 ALTER FOREIGN TABLE http_test.ft1 OPTIONS (SET table_name 'ft1');
 
 -- implicit parameter
-EXPLAIN (VERBOSE, COSTS OFF) SELECT c1, c2 FROM http_test.ft1 WHERE c1 = (SELECT 4);
+SELECT * FROM pg_temp.remote_sql($$SELECT c1, c2 FROM http_test.ft1 WHERE c1 = (SELECT 4)$$);
 SELECT c1, c2 FROM http_test.ft1 WHERE c1 = (SELECT 4);
 
 -- UUID, fractional timestamp, and pre-1970 date parameters
