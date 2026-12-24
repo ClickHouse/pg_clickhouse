@@ -48,18 +48,6 @@ binary.sql
  26+        | binary.out
  < 26       | binary_1.out
 
-binary_inserts.sql
-------------------
-
- Postgres | File
-----------|----------------------
- 18-19    | binary_inserts.out
- 14-17    | binary_inserts_1.out
-
- ClickHouse | File
-------------|--------------------
- 23+        | binary_inserts.out
-
 binary_nullable_json.sql
 ------------------------
 
@@ -73,36 +61,19 @@ binary_nullable_json.sql
  25.3       | binary_nullable_json_1.out
  23.3-25.2  | binary_nullable_json_2.out
 
-binary_queries.sql
-------------------
+differential.sql
+----------------
 
  Postgres | File
-----------|----------------------
- 19       | binary_queries.out
- 18       | binary_queries_1.out
- 17       | binary_queries_2.out
- 16       | binary_queries_3.out
- 14-15    | binary_queries_4.out
-
- ClickHouse | File
-------------|----------------------
- 26         | binary_queries.out
- 23.8-25    | binary_queries_5.out
- 23.3       | binary_queries_6.out
-
-deparse_checks.sql
-------------------
-
- Postgres | File
-----------|----------------------
- 18-19    | deparse_checks.out
- 14-17    | deparse_checks_1.out
+----------|------------------
+ 14-19    | differential.out
 
  ClickHouse | File
 ------------|--------------------
- 23+        | deparse_checks.out
+ 26.9+      | differential.out
+ < 26.9     | differential_1.out (test aborts)
 
-direct_query_functions.out
+direct_query_functions.sql
 --------------------------
 
  Postgres | File
@@ -111,8 +82,8 @@ direct_query_functions.out
 
  ClickHouse | File
 ------------|------------------------------
- 24+        | direct_query_functions.out
- 23         | docs_offload_partition_1.out
+ 24.3+      | direct_query_functions.out
+ < 24.3     | direct_query_functions_1.out
 
 docs_offload_partition.sql
 --------------------------
@@ -126,18 +97,6 @@ docs_offload_partition.sql
  ClickHouse | File
 ------------|------------------------------
  23+        | docs_offload_partition.out
-
-engines.sql
------------
-
- Postgres | File
-----------|---------------
- 18-19    | engines.out
- 14-17    | engines_1.out
-
- ClickHouse | File
-------------|-------------
- 23+        | engines.out
 
 encoding.sql
 ------------
@@ -167,42 +126,17 @@ functions.sql
  23.8       | functions_7.out
  23.3       | functions_8.out
 
-hashing.sql
------------
+grouping_sets.sql
+-----------------
 
  Postgres | File
-----------|---------------
- 19       | hashing.out
- 14-18    | hashing_1.out
-
-http.sql
---------
-
- Postgres | File
-----------|------------
- 19       | http.out
- 18       | http_1.out
- 17       | http_2.out
- 16       | http_3.out
- 14-15    | http_4.out
+----------|-------------------
+ 14-19    | grouping_sets.out
 
  ClickHouse | File
-------------|------------
- 23.8+      | http.out
- 23.3       | http_5.out
-
-http_inserts.sql
-----------------
-
- Postgres | File
-----------|--------------------
- 18-19    | http_inserts.out
- 14-17    | http_inserts_1.out
-
- ClickHouse | File
-------------|--------------------
- 24+        | http_inserts.out
- 23         | http_inserts_2.out
+------------|---------------------
+ 26.8+      | grouping_sets.out
+ < 26.8     | grouping_sets_1.out
 
 ilike_regex.sql
 ---------------
@@ -226,15 +160,10 @@ import_lake.sql
 import_schema.sql
 -----------------
 
- Postgres | File
-----------|---------------------
- 18-19    | import_schema.out
- 14-17    | import_schema_1.out
-
  ClickHouse | File
 ------------|---------------------
  23.6+      | import_schema.out
- 23.3       | import_schema_2.out
+ 23.3       | import_schema_1.out
 
 interval.sql
 ------------
@@ -277,6 +206,31 @@ json_coldef.sql
  25.3+      | json_coldef.out
  23.3-25.2  | json_coldef_1.out
 
+lightweight_update.sql
+----------------------
+
+ Postgres | File
+----------|------------------------
+ 14-19    | lightweight_update.out
+
+ ClickHouse | File
+------------|--------------------------
+ 25.7+      | lightweight_update.out
+ < 25.7     | lightweight_update_1.out (test aborts)
+
+local_clauses.sql
+-----------------
+
+ Postgres | File
+----------|---------------------
+ 18-19    | local_clauses.out
+ 15-17    | local_clauses_1.out
+ 14       | local_clauses_2.out
+
+ ClickHouse | File
+------------|-------------------
+ 23+        | local_clauses.out
+
 nested.sql
 -----------
 
@@ -286,22 +240,8 @@ nested.sql
 
  ClickHouse | File
 ------------|--------------
- 26.8+      | nested.out
- 25.1-26.3  | nested_1.out
- 23+        | nested_2.out
-
-param.sql
----------
-
- Postgres | File
-----------|-------------
- 19       | param.out
- 17-18    | param_1.out
- 14-16    | param_2.out
-
- ClickHouse | File
-------------|-----------
- 23+        | param.out
+ 25.1+      | nested.out
+ < 25.1     | nested_1.out (test aborts)
 
 regex.sql
 ---------
@@ -320,14 +260,12 @@ subplan_pushdown.sql
  Postgres | File
 ----------|------------------------
  19       | subplan_pushdown.out
- 17-18    | subplan_pushdown_1.out
- 16       | subplan_pushdown_2.out
- 14-15    | subplan_pushdown_3.out
+ 14-18    | subplan_pushdown_1.out
 
 ClickHouse | File
 ------------|--------------------------------------
  25.8+      | subplan_pushdown.out (per Postgres, above)
- < 25.8     | subplan_pushdown_4.out (test aborts)
+ < 25.8     | subplan_pushdown_2.out (test aborts)
 
 subquery_eq.sql
 ----------------
@@ -342,24 +280,20 @@ subquery_eq.sql
  25.8+      | subquery_eq.out (per Postgres, above)
  < 25.8     | subquery_eq_2.out (test aborts)
 
-subquery_pushdown.sql
----------------------
-
- Postgres | File
-----------|-------------------------
- 18-19    | subquery_pushdown.out
- 14-17    | subquery_pushdown_1.out
-
- ClickHouse | File
-------------|-----------------------
- 23+        | subquery_pushdown.out
-
 timezone.sql
 ------------
 
  Postgres | File
 ----------|--------------
  14-19    | timezone.out
+
+tls.sql
+-------
+
+ ClickHouse TLS | File
+----------------|-----------
+ set up         | tls.out
+ not set up     | tls_1.out (test aborts)
 
 tuple-map.sql
 --------------
@@ -418,15 +352,10 @@ vector_types.sql
 where_sub.sql
 -------------
 
- Postgres | File
-----------|-----------------
- 18-19    | where_sub.out
- 14-17    | where_sub_1.out
-
  ClickHouse | File
 ------------|-----------------
  26.3+      | where_sub.out
- < 26.3     | where_sub_2.out
+ < 26.3     | where_sub_1.out
 
 window_functions.sql
 --------------------

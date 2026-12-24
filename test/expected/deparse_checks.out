@@ -13,15 +13,12 @@ CALL clickhouse_perform('deparse_admin', '
 CREATE SCHEMA deparse_test;
 IMPORT FOREIGN SCHEMA deparse_test FROM SERVER deparse_lookback INTO deparse_test;
 SET search_path = deparse_test, public;
-\d+ t1
-                                     Foreign table "deparse_test.t1"
- Column |   Type   | Collation | Nullable | Default | FDW options | Storage | Stats target | Description 
---------+----------+-----------+----------+---------+-------------+---------+--------------+-------------
- a      | integer  |           | not null |         |             | plain   |              | 
- b      | smallint |           | not null |         |             | plain   |              | 
-Not-null constraints:
-    "t1_a_not_null" NOT NULL "a"
-    "t1_b_not_null" NOT NULL "b"
+\d t1
+                 Foreign table "deparse_test.t1"
+ Column |   Type   | Collation | Nullable | Default | FDW options 
+--------+----------+-----------+----------+---------+-------------
+ a      | integer  |           | not null |         | 
+ b      | smallint |           | not null |         | 
 Server: deparse_lookback
 FDW options: (database 'deparse_test', table_name 't1', engine 'MergeTree')
 

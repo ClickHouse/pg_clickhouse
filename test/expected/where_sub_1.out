@@ -1,3 +1,7 @@
+\i test/include/normalize.sql
+-- Hide helper definitions from test output, restore ECHO after
+\set normalize_echo :ECHO
+\set ECHO none
 CREATE SERVER where_sub_loopback FOREIGN DATA WRAPPER clickhouse_fdw OPTIONS(dbname 'where_sub_test', driver 'binary');
 CREATE USER MAPPING FOR CURRENT_USER SERVER where_sub_loopback;
 CREATE SERVER where_sub_admin FOREIGN DATA WRAPPER clickhouse_fdw;
@@ -23,7 +27,7 @@ CREATE SCHEMA where_sub;
 IMPORT FOREIGN SCHEMA "where_sub_test" FROM SERVER where_sub_loopback INTO where_sub;
 -- \d where_sub.orders
 -- \d where_sub.lines
-EXPLAIN (VERBOSE, COSTS OFF)
+SELECT * FROM pg_temp.remote_sql($$
 SELECT class, COUNT(*) AS order_count
   FROM where_sub.orders
  WHERE date >= date '2025-07-01'
@@ -33,14 +37,11 @@ SELECT class, COUNT(*) AS order_count
         WHERE order_id = id AND created_at < updated_at
    )
  GROUP BY class
- ORDER BY class;
-                                                                                                                                              QUERY PLAN                                                                                                                                              
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Foreign Scan
-   Output: orders.class, (count(*))
-   Relations: Aggregate on ((orders) LEFT SEMI JOIN (lines))
-   Remote SQL: SELECT r1.class, count(*) FROM  where_sub_test.orders r1 LEFT SEMI JOIN where_sub_test.lines r2 ON (((r2.created_at < r2.updated_at)) AND ((r1.id = r2.order_id))) WHERE ((r1.date >= '07-01-2025')) AND ((r1.date < '10-01-2025')) GROUP BY r1.class ORDER BY r1.class ASC NULLS LAST
-(4 rows)
+ ORDER BY class$$);
+                                                                                                                                       remote_sql                                                                                                                                       
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ SELECT r1.class, count(*) FROM  where_sub_test.orders r1 LEFT SEMI JOIN where_sub_test.lines r2 ON (((r2.created_at < r2.updated_at)) AND ((r1.id = r2.order_id))) WHERE ((r1.date >= '07-01-2025')) AND ((r1.date < '10-01-2025')) GROUP BY r1.class ORDER BY r1.class ASC NULLS LAST
+(1 row)
 
 -- Only one of order 1's two lines satisfies num <> id.
 CALL clickhouse_perform('where_sub_admin', $$
@@ -58,13 +59,24 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM where_sub.orders
  WHERE EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
  ORDER BY id;
-                                                                                     QUERY PLAN                                                                                      
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Foreign Scan
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
+ Sort
    Output: orders.id
-   Relations: (orders) LEFT SEMI JOIN (lines)
-   Remote SQL: SELECT r1.id FROM  where_sub_test.orders r1 LEFT SEMI JOIN where_sub_test.lines r2 ON (((r2.num <> r1.id)) AND ((r1.id = r2.order_id))) ORDER BY r1.id ASC NULLS LAST
-(4 rows)
+   Sort Key: orders.id
+   ->  Hash Semi Join
+         Output: orders.id
+         Hash Cond: (orders.id = lines.order_id)
+         Join Filter: (lines.num <> orders.id)
+         ->  Foreign Scan on where_sub.orders
+               Output: orders.id, orders.date, orders.class
+               Remote SQL: SELECT id FROM where_sub_test.orders
+         ->  Hash
+               Output: lines.order_id, lines.num
+               ->  Foreign Scan on where_sub.lines
+                     Output: lines.order_id, lines.num
+                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines
+(15 rows)
 
 SELECT id FROM where_sub.orders
  WHERE EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
@@ -78,13 +90,24 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM where_sub.orders
  WHERE NOT EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
  ORDER BY id;
-                                                                                     QUERY PLAN                                                                                      
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Foreign Scan
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
+ Sort
    Output: orders.id
-   Relations: (orders) LEFT ANTI JOIN (lines)
-   Remote SQL: SELECT r1.id FROM  where_sub_test.orders r1 LEFT ANTI JOIN where_sub_test.lines r2 ON (((r2.num <> r1.id)) AND ((r2.order_id = r1.id))) ORDER BY r1.id ASC NULLS LAST
-(4 rows)
+   Sort Key: orders.id
+   ->  Hash Anti Join
+         Output: orders.id
+         Hash Cond: (orders.id = lines.order_id)
+         Join Filter: (lines.num <> orders.id)
+         ->  Foreign Scan on where_sub.orders
+               Output: orders.id, orders.date, orders.class
+               Remote SQL: SELECT id FROM where_sub_test.orders
+         ->  Hash
+               Output: lines.order_id, lines.num
+               ->  Foreign Scan on where_sub.lines
+                     Output: lines.order_id, lines.num
+                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines
+(15 rows)
 
 SELECT id FROM where_sub.orders
  WHERE NOT EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND num <> id)
@@ -185,12 +208,12 @@ SELECT id FROM where_sub.orders
       WHERE a.order_id = id
  )
  ORDER BY id;
-                                                                                                                                                  QUERY PLAN                                                                                                                                                  
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                    QUERY PLAN                                                                                                                                                    
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: orders.id
    Relations: (orders) LEFT SEMI JOIN ((lines a) INNER JOIN (lines b))
-   Remote SQL: SELECT r1.id FROM  where_sub_test.orders r1 LEFT SEMI JOIN (SELECT r2.order_id, r3.order_id FROM  where_sub_test.lines r2 ALL INNER JOIN where_sub_test.lines r3 ON (((r2.order_id = r3.order_id))) WHERE ((r2.num < r3.num))) s5(c1, c2) ON (((r1.id = s5.c1))) ORDER BY r1.id ASC NULLS LAST
+   Remote SQL: SELECT r1.id FROM  where_sub_test.orders r1 LEFT SEMI JOIN (SELECT r2.order_id AS c1, r3.order_id AS c2 FROM  where_sub_test.lines r2 ALL INNER JOIN where_sub_test.lines r3 ON (((r2.order_id = r3.order_id))) WHERE ((r2.num < r3.num))) s5 ON (((r1.id = s5.c1))) ORDER BY r1.id ASC NULLS LAST
 (4 rows)
 
 SELECT id FROM where_sub.orders

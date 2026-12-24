@@ -17,7 +17,7 @@ CALL clickhouse_perform('deparse_admin', '
 CREATE SCHEMA deparse_test;
 IMPORT FOREIGN SCHEMA deparse_test FROM SERVER deparse_lookback INTO deparse_test;
 SET search_path = deparse_test, public;
-\d+ t1
+\d t1
 ALTER TABLE t1 ALTER COLUMN b SET DATA TYPE bool;
 
 EXPLAIN (VERBOSE, COSTS OFF)

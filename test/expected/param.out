@@ -1,4 +1,8 @@
 SET datestyle = 'ISO';
+\i test/include/normalize.sql
+-- Hide helper definitions from test output, restore ECHO after
+\set normalize_echo :ECHO
+\set ECHO none
 -- Create servers for each engine.
 CREATE SERVER param_bin_svr FOREIGN DATA WRAPPER clickhouse_fdw
     OPTIONS(driver 'binary');
@@ -322,16 +326,11 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st7;
 CALL clickhouse_perform('param_admin', 'RENAME TABLE param_test.t1 TO param_test.ft1');
 ALTER FOREIGN TABLE bin_test.ft1 OPTIONS (SET table_name 'ft1');
 -- implicit parameter
-EXPLAIN (VERBOSE, COSTS OFF) SELECT c1, c2 FROM bin_test.ft1 WHERE c1 = (SELECT 4);
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
- Foreign Scan on bin_test.ft1
-   Output: ft1.c1, ft1.c2
-   Remote SQL: SELECT c1, c2 FROM param_test.ft1 WHERE ((c1 = {p1:Int32}))
-   InitPlan expr_1
-     ->  Result
-           Output: 4
-(6 rows)
+SELECT * FROM pg_temp.remote_sql($$SELECT c1, c2 FROM bin_test.ft1 WHERE c1 = (SELECT 4)$$);
+                         remote_sql                          
+-------------------------------------------------------------
+ SELECT c1, c2 FROM param_test.ft1 WHERE ((c1 = {p1:Int32}))
+(1 row)
 
 SELECT c1, c2 FROM bin_test.ft1 WHERE c1 = (SELECT 4);
  c1 | c2 
@@ -835,16 +834,11 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st7;
 CALL clickhouse_perform('param_admin', 'RENAME TABLE param_test.t1 TO param_test.ft1');
 ALTER FOREIGN TABLE http_test.ft1 OPTIONS (SET table_name 'ft1');
 -- implicit parameter
-EXPLAIN (VERBOSE, COSTS OFF) SELECT c1, c2 FROM http_test.ft1 WHERE c1 = (SELECT 4);
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
- Foreign Scan on http_test.ft1
-   Output: ft1.c1, ft1.c2
-   Remote SQL: SELECT c1, c2 FROM param_test.ft1 WHERE ((c1 = {p1:Int32}))
-   InitPlan expr_1
-     ->  Result
-           Output: 4
-(6 rows)
+SELECT * FROM pg_temp.remote_sql($$SELECT c1, c2 FROM http_test.ft1 WHERE c1 = (SELECT 4)$$);
+                         remote_sql                          
+-------------------------------------------------------------
+ SELECT c1, c2 FROM param_test.ft1 WHERE ((c1 = {p1:Int32}))
+(1 row)
 
 SELECT c1, c2 FROM http_test.ft1 WHERE c1 = (SELECT 4);
  c1 | c2 
