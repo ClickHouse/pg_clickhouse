@@ -2671,13 +2671,27 @@ foreign_join_ok(
     case JOIN_SEMI:
 
         /*
+         * ClickHouse cannot parse a join on the right of another join
+         * without parentheses, so deparse an inner side that is itself a
+         * join as a subquery. Its conditions then stay inside the subquery.
+         */
+        if (IS_JOIN_REL(innerrel)) {
+            fpinfo->make_innerrel_subquery = true;
+            fpinfo->lower_subquery_rels =
+                bms_add_members(fpinfo->lower_subquery_rels, innerrel->relids);
+        }
+
+        /*
          * Apply match conditions in ON. ClickHouse LEFT SEMI JOIN picks one
          * match, so filtering afterward can miss another that qualifies.
          */
         if (fpinfo->local_conds) {
             return false;
         }
-        fpinfo->joinclauses  = list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
+        if (!fpinfo->make_innerrel_subquery) {
+            fpinfo->joinclauses =
+                list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
+        }
         fpinfo->joinclauses  = list_concat(fpinfo->joinclauses, fpinfo->remote_conds);
         fpinfo->remote_conds = list_copy(fpinfo_o->remote_conds);
         break;

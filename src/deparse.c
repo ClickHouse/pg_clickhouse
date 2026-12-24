@@ -2346,6 +2346,12 @@ chfdw_deparse_select_stmt_for_rel(
     context.fpinfo         = fpinfo;
 
     /*
+     * Qualify column names in subqueries so ClickHouse doesn't mistake
+     * a column in WHERE for a SELECT alias.
+     */
+    context.has_inlined_subplan = is_subquery;
+
+    /*
      * For upper relations, the WHERE clause is built from the remote
      * conditions of the underlying scan relation; otherwise, we can use the
      * supplied list of remote conditions directly.
@@ -2722,11 +2728,19 @@ static void
 deparseSubqueryTargetList(deparse_expr_cxt* context) {
     StringInfo buf         = context->buf;
     RelOptInfo* foreignrel = context->foreignrel;
+    bool name_columns;
     bool first;
     ListCell* lc;
 
     /* Should only be called in these cases. */
     Assert(IS_SIMPLE_REL(foreignrel) || IS_JOIN_REL(foreignrel));
+
+    /*
+     * ClickHouse accepts a column alias list after a subquery from 26.3, and
+     * deparseRangeTblRef() appends one then. Before that, name the columns in
+     * the select list.
+     */
+    name_columns = !server_version_ge(context->root, foreignrel, 26, 3);
 
     first = true;
     foreach (lc, foreignrel->reltarget->exprs) {
@@ -2739,6 +2753,15 @@ deparseSubqueryTargetList(deparse_expr_cxt* context) {
         first = false;
 
         deparseExpr((Expr*)node, context);
+
+        if (name_columns) {
+            appendStringInfo(
+                buf,
+                " AS %s%d",
+                SUBQUERY_COL_ALIAS_PREFIX,
+                foreach_current_index(lc) + 1
+            );
+        }
     }
 
     /* Don't generate bad syntax if no expressions */
@@ -3000,10 +3023,11 @@ deparseRangeTblRef(
         /*
          * Append the column aliases if needed. Note that the subquery emits
          * expressions specified in the relation's reltarget (see
-         * deparseSubqueryTargetList).
+         * deparseSubqueryTargetList). Before ClickHouse 26.3 the subquery
+         * names the columns itself.
          */
         ncols = list_length(foreignrel->reltarget->exprs);
-        if (ncols > 0) {
+        if (ncols > 0 && server_version_ge(root, foreignrel, 26, 3)) {
             int i;
 
             appendStringInfoChar(buf, '(');

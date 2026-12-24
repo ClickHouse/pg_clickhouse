@@ -262,7 +262,7 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('null parameter',        '#511', $q$SELECT id FROM strs WHERE t = (SELECT max(x) FROM (VALUES (NULL::text)) v(x))$q$, NULL),
 ('with ties',             '#522', $q$SELECT id, a FROM t1 ORDER BY a DESC FETCH FIRST 1 ROWS WITH TIES$q$, NULL),
 ('whole row',             '#525', $q$SELECT count(t1) FROM t1$q$, NULL),
-('join of a join',        '#526', $q$SELECT t1.id FROM t1 WHERE EXISTS (SELECT 1 FROM t2 JOIN t3 ON t3.t2_id = t2.id WHERE t2.t1_id = t1.id)$q$, NULL),
+('join of a join',        NULL, $q$SELECT t1.id FROM t1 WHERE EXISTS (SELECT 1 FROM t2 JOIN t3 ON t3.t2_id = t2.id WHERE t2.t1_id = t1.id)$q$, NULL),
 ('distinct window',       '#528', $q$SELECT DISTINCT a, count(*) OVER (PARTITION BY a) FROM t1$q$, NULL),
 ('limit all offset',      '#530', $q$SELECT id FROM t1 ORDER BY id LIMIT ALL OFFSET 4$q$, NULL),
 ('negative limit',        '#530', $q$SELECT id FROM t1 ORDER BY id LIMIT -1$q$, NULL),

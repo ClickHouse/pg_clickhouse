@@ -4,18 +4,6 @@
 -- Postgres, the result must not.
 CREATE SERVER fjs_admin FOREIGN DATA WRAPPER clickhouse_fdw;
 CREATE USER MAPPING FOR CURRENT_USER SERVER fjs_admin;
-
--- ClickHouse before 26.3 rejects the column alias list after a subquery.
-SELECT clickhouse_server_version('fjs_admin') AS ch_version \gset
-SELECT (split_part(:'ch_version', '.', 1)::int,
-        split_part(:'ch_version', '.', 2)::int) < (26, 3) AS no_ch263 \gset
-\if :no_ch263
-\echo 'SKIP: A FULL JOIN subquery requires ClickHouse 26.3 or higher'
-DROP USER MAPPING FOR CURRENT_USER SERVER fjs_admin;
-DROP SERVER fjs_admin;
-\quit
-\endif
-
 CREATE SERVER fjs_loopback FOREIGN DATA WRAPPER clickhouse_fdw OPTIONS(dbname 'fjs_test', driver 'binary');
 CREATE USER MAPPING FOR CURRENT_USER SERVER fjs_loopback;
 
@@ -27,8 +15,12 @@ $$);
 CALL clickhouse_perform('fjs_admin', $$
     CREATE TABLE fjs_test.t2 (id Int32, t1_id Int32, v Int32) ENGINE = MergeTree ORDER BY id
 $$);
+CALL clickhouse_perform('fjs_admin', $$
+    CREATE TABLE fjs_test.t3 (id Int32, c1 Int32) ENGINE = MergeTree ORDER BY id
+$$);
 CALL clickhouse_perform('fjs_admin', 'INSERT INTO fjs_test.t1 VALUES (1,10),(2,20),(3,20),(4,30),(5,30),(6,30)');
 CALL clickhouse_perform('fjs_admin', 'INSERT INTO fjs_test.t2 VALUES (1,1,5),(2,1,15),(3,2,25),(4,3,35),(5,7,45),(6,4,55)');
+CALL clickhouse_perform('fjs_admin', 'INSERT INTO fjs_test.t3 VALUES (1,15),(2,25),(3,35),(7,45)');
 
 CREATE SCHEMA fjs;
 IMPORT FOREIGN SCHEMA "fjs_test" FROM SERVER fjs_loopback INTO fjs;
@@ -50,6 +42,9 @@ SELECT t2.id FROM (SELECT * FROM t1 WHERE a > 10) t1 FULL JOIN t2 ON t1.id = t2.
 -- A condition above the join
 SELECT t1.id, t2.id FROM (SELECT * FROM t1 WHERE a > 10) t1 FULL JOIN t2 ON t1.id = t2.t1_id
  WHERE t1.id IS NULL OR t2.id IS NULL ORDER BY 1, 2;
+
+-- Filter on t3.c1 even when the subquery calls another column c1
+SELECT t1.id, t3.id, t3.c1 FROM t1 FULL JOIN (SELECT * FROM t3 WHERE c1 > 20) t3 ON t1.id = t3.id ORDER BY 1, 2;
 
 RESET search_path;
 CALL clickhouse_perform('fjs_admin', 'DROP DATABASE fjs_test');
