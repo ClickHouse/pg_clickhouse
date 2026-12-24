@@ -1070,8 +1070,9 @@ settings] to be set on subsequent queries. Example:
 SET pg_clickhouse.session_settings = 'join_use_nulls 1, final 1';
 ```
 
-The default is an empty string. pg_clickhouse always sends these built-in
-settings, which this parameter overrides by key:
+The default is an empty string. pg_clickhouse sends these built-in settings
+with every query except an `INSERT` into a foreign table; this parameter
+overrides them by key:
 
 ```
 join_use_nulls 1, group_by_use_nulls 1, final 1, transform_null_in 0, send_timeout 86400
@@ -1153,7 +1154,7 @@ simply use one of the objects in the extension to ensure it loads.
 Foreign table queries and inserts combine settings by key. Later entries
 override earlier entries:
 
-1.  Built-in settings, shown above
+1.  Built-in settings, shown above (not sent with inserts)
 2.  Foreign server `settings`
 3.  Foreign table `settings`
 4.  `pg_clickhouse.session_settings`
@@ -1167,6 +1168,10 @@ SET pg_clickhouse.session_settings = 'final 1';
 ```
 
 Queries on this table now use `final 1` along with its other settings.
+
+Inserts omit the built-in settings because ClickHouse also applies the settings
+of an `INSERT` to the materialized views of the table. Settings from the other
+sources do apply to those views.
 
 [`clickhouse_query()`](#clickhouse_query) and
 [`clickhouse_perform()`](#clickhouse_perform) use only built-in settings and

@@ -233,11 +233,19 @@ drop_unsupported(List* settings, const ch_connection* conn) {
  * Build query settings from built-in defaults, server settings, table settings,
  * then session settings. Let later values replace earlier ones for each name.
  * Skip settings unsupported by conn's ClickHouse version.
+ *
+ * Omit built-in defaults for INSERT. They serve only pushed-down expressions and
+ * reading results, but ClickHouse would also apply them to materialized views.
  */
 kv_list*
-chfdw_query_settings(Oid serverid, const List* tables, const ch_connection* conn) {
+chfdw_query_settings(
+    Oid serverid,
+    const List* tables,
+    const ch_connection* conn,
+    CmdType operation
+) {
     const char* server = chfdw_settings_option(GetForeignServer(serverid)->options);
-    List* settings     = default_settings();
+    List* settings     = operation == CMD_INSERT ? NIL : default_settings();
 
     if (server) {
         settings = overlay(settings, chfdw_parse_options(server));

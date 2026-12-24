@@ -246,7 +246,7 @@ SET client_min_messages = warning;
 
 ALTER SERVER vec_settings_http_svr OPTIONS (DROP settings);
 
--- Inserts use the same settings.
+-- Inserts use the same settings, except the built-in defaults.
 SELECT * FROM vec_settings_insert();
 ALTER SERVER vec_settings_bin_svr OPTIONS (ADD settings 'max_insert_block_size 2');
 ALTER SERVER vec_settings_http_svr OPTIONS (ADD settings 'max_insert_block_size 2');
@@ -259,6 +259,11 @@ SELECT * FROM vec_settings_insert();
 RESET pg_clickhouse.session_settings;
 ALTER SERVER vec_settings_bin_svr OPTIONS (DROP settings);
 ALTER SERVER vec_settings_http_svr OPTIONS (DROP settings);
+
+-- An explicit value of a built-in setting still applies to inserts.
+SET pg_clickhouse.session_settings = 'final 1';
+SELECT * FROM vec_settings_insert();
+RESET pg_clickhouse.session_settings;
 
 -- Known vector settings are sent only to servers that support them, and are
 -- skipped with a warning on older ones. Other settings always go. The warning
@@ -287,6 +292,7 @@ FROM (VALUES (3001), (3002)) AS t(n) ORDER BY n;
 
 -- The same goes for session_settings.
 ALTER FOREIGN TABLE vec_settings_bin OPTIONS (DROP settings);
+ALTER FOREIGN TABLE vec_settings_http OPTIONS (DROP settings);
 SET pg_clickhouse.session_settings = 'max_limit_for_vector_search_queries 888, priority 6';
 SELECT id FROM vec_settings_bin WHERE id <> 3004;
 RESET pg_clickhouse.session_settings;
@@ -295,6 +301,19 @@ SELECT vec_settings_seen('max_limit_for_vector_search_queries', '%vec_settings_m
            = CASE WHEN :'ch_ge_25_8'::bool THEN '888' ELSE '<unset>' END AS limit_sent_if_supported,
        vec_settings_seen('priority', '%vec_settings_marker%3004%') AS priority;
 SET client_min_messages = warning;
+
+-- Both drivers insert into vec_settings_marker. With join_use_nulls 1,
+-- unmatched rows would send NULL to a non-nullable column.
+CALL clickhouse_perform('vec_settings_admin', $$
+    CREATE MATERIALIZED VIEW vec_settings_test.mv
+    TO vec_settings_test.vec_settings_ins_bin AS
+    SELECT i.id AS id, d.v AS v
+    FROM vec_settings_test.vec_settings_marker i
+    LEFT JOIN (SELECT 1 AS k, 42 AS v) d ON i.v = d.k
+$$);
+INSERT INTO vec_settings_bin VALUES (101, 1), (102, 2);
+INSERT INTO vec_settings_http VALUES (201, 1), (202, 2);
+SELECT * FROM vec_settings_ins_bin WHERE id >= 101 ORDER BY id;
 
 CALL clickhouse_perform('vec_settings_admin', 'DROP DATABASE vec_settings_test');
 DROP FUNCTION vec_settings_seen(text, text), vec_settings_scan(int),

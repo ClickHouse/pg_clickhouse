@@ -1261,7 +1261,8 @@ clickhouseBeginForeignScan(ForeignScanState* node, int eflags) {
     fsstate->settings = chfdw_query_settings(
         fsplan->fs_server,
         (List*)list_nth(fsplan->fdw_private, FdwScanPrivateSettings),
-        &fsstate->scan_conn.gate
+        &fsstate->scan_conn.gate,
+        CMD_SELECT
     );
 
     /* Create the context for batches of tuples. */
@@ -1914,7 +1915,8 @@ clickhouseBeginDirectModify(ForeignScanState* node, int eflags) {
     dmstate->settings = chfdw_query_settings(
         fsplan->fs_server,
         chfdw_table_settings(RelationGetRelid(node->ss.ss_currentRelation)),
-        &dmstate->conn.gate
+        &dmstate->conn.gate,
+        fsplan->operation
     );
 
     dmstate->numParams = list_length(fsplan->fdw_exprs);
@@ -2004,7 +2006,9 @@ clickhouseExecForeignTruncate(List* rels, DropBehavior behavior, bool restart_se
             NULL,
             NULL,
             NIL,
-            chfdw_query_settings(serverid, chfdw_table_settings(relid), &sconn.gate),
+            chfdw_query_settings(
+                serverid, chfdw_table_settings(relid), &sconn.gate, CMD_UTILITY
+            ),
             sconn.gate.encoding_check
         );
         perform_query(&sconn.gate, &query);
@@ -2208,7 +2212,8 @@ create_foreign_modify(
         chfdw_query_settings(
             table->serverid,
             chfdw_table_settings(RelationGetRelid(rel)),
-            &fmstate->conn.gate
+            &fmstate->conn.gate,
+            operation
         ),
         fmstate->conn.gate.encoding_check
     );

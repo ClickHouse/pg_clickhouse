@@ -308,7 +308,12 @@ chfdw_table_settings(Oid relid);
 extern List*
 chfdw_merge_settings(const List* a, const List* b);
 extern kv_list*
-chfdw_query_settings(Oid serverid, const List* tables, const ch_connection* conn);
+chfdw_query_settings(
+    Oid serverid,
+    const List* tables,
+    const ch_connection* conn,
+    CmdType operation
+);
 
 /* in deparse.c */
 extern void

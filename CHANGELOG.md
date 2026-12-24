@@ -150,6 +150,10 @@ All notable changes to this project will be documented in this file. It uses the
     `array_to_string()`, `split_part()`, `string_to_array()`, and
     `string_agg()` with a separator that is not a constant or is `NULL`.
     Postgres now evaluates these locally ([#633]).
+*   `INSERT` into a foreign table no longer sends the built-in settings, such
+    as `join_use_nulls 1` and `final 1`. ClickHouse applied them to the
+    materialized views of the table, which could fail the `INSERT` after
+    storing its rows, or change the rows a view stored ([#601]).
 
 ### 🚀 Distribution
 
@@ -228,6 +232,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#631 Reconnect after ClickHouse closes an idle connection"
   [#633]: https://github.com/ClickHouse/pg_clickhouse/pull/633
     "ClickHouse/pg_clickhouse#633 Fix pushdown where ClickHouse only accepts constants"
+  [#601]: https://github.com/ClickHouse/pg_clickhouse/issues/601
+    "ClickHouse/pg_clickhouse#601 INSERT sends the built-in SELECT settings, and ClickHouse applies them to materialized views"
 
 ## [v0.11.1] — 2026-11-09
 
