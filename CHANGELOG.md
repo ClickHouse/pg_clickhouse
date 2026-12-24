@@ -139,6 +139,10 @@ All notable changes to this project will be documented in this file. It uses the
     equivalent ([#632]).
 *   When ClickHouse closes an idle connection, the `binary` driver now
     reconnects instead of failing with `Broken pipe` ([#631]).
+*   Fixed ClickHouse errors when pushing down `concat_ws()`,
+    `array_to_string()`, `split_part()`, `string_to_array()`, and
+    `string_agg()` with a separator that is not a constant or is `NULL`.
+    Postgres now evaluates these locally ([#633]).
 
 ### 🚀 Distribution
 
@@ -211,6 +215,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#632 Fix AT TIME ZONE with UTC offsets and abbreviations"
   [#631]: https://github.com/ClickHouse/pg_clickhouse/pull/631
     "ClickHouse/pg_clickhouse#631 Reconnect after ClickHouse closes an idle connection"
+  [#633]: https://github.com/ClickHouse/pg_clickhouse/pull/633
+    "ClickHouse/pg_clickhouse#633 Fix pushdown where ClickHouse only accepts constants"
 
 ## [v0.11.1] — 2026-11-09
 

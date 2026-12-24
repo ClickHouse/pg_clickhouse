@@ -117,7 +117,7 @@ vector_distance(
 /* Return the constant value of a LIMIT or OFFSET expression, or -1 */
 static int64
 const_count(Node* node) {
-    if (node && IsA(node, Const) && !((Const*)node)->constisnull) {
+    if (node && is_nonnull_const(node)) {
         return DatumGetInt64(((Const*)node)->constvalue);
     }
     return node ? -1 : 0;

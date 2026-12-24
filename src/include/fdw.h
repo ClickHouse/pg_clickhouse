@@ -567,6 +567,11 @@ chfdw_encode_date(DateADT date, char* buf);
 extern void
 chfdw_encode_time(TimeADT time, char* buf);
 
+static inline bool
+is_nonnull_const(const void* node) {
+    return IsA(node, Const) && !((const Const*)node)->constisnull;
+}
+
 extern bool
 chfdw_is_shippable(
     Node* node,

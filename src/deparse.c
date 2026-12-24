@@ -756,7 +756,7 @@ op_expr_never_null(OpExpr* op, foreign_glob_cxt* glob_cxt) {
  */
 static bool
 array_fill_length(Expr* dims, int32* length) {
-    if (!IsA(dims, Const) || ((Const*)dims)->constisnull) {
+    if (!is_nonnull_const(dims)) {
         return false;
     }
 
@@ -981,7 +981,7 @@ case_func(FuncExpr* fe) {
 static char*
 trim_set(FuncExpr* fe) {
     Node* arg = lsecond(fe->args);
-    if (!IsA(arg, Const) || ((Const*)arg)->constisnull) {
+    if (!is_nonnull_const(arg)) {
         return NULL;
     }
     char* chars = TextDatumGetCString(((Const*)arg)->constvalue);
@@ -1009,7 +1009,7 @@ trim_set(FuncExpr* fe) {
  */
 static char*
 ch_zone_name(Expr* zone) {
-    if (!IsA(zone, Const) || ((Const*)zone)->constisnull) {
+    if (!is_nonnull_const(zone)) {
         return NULL;
     }
 
@@ -1167,7 +1167,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             ListCell* lc;
             foreach (lc, ar->refupperindexpr) {
                 Const* key = lfirst(lc);
-                if (!IsA(key, Const) || key->consttype != TEXTOID || key->constisnull) {
+                if (!is_nonnull_const(key) || key->consttype != TEXTOID) {
                     return false;
                 }
 
@@ -1230,6 +1230,19 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
                 return false;
             }
             break;
+        /* ClickHouse requires constant separators */
+        case F_CONCAT_WS:
+            if (!is_nonnull_const(linitial(fe->args))) {
+                return false;
+            }
+            break;
+        case F_ARRAY_TO_STRING_ANYARRAY_TEXT:
+        case F_STRING_TO_ARRAY_TEXT_TEXT:
+        case F_SPLIT_PART:
+            if (!is_nonnull_const(lsecond(fe->args))) {
+                return false;
+            }
+            break;
         default:
             break;
         }
@@ -1243,8 +1256,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         if (cdef && (cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
                      cdef->cf_type == CF_JSON_EXTRACT_PATH)) {
             if (list_length(fe->args) != 2 || !IsA(linitial(fe->args), Var) ||
-                !IsA(lsecond(fe->args), Const) ||
-                ((Const*)lsecond(fe->args))->constisnull) {
+                !is_nonnull_const(lsecond(fe->args))) {
                 return false;
             }
 
@@ -1268,12 +1280,13 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
          * but empty arrays return NULL rather than zero.
          */
         if (cdef && cdef->cf_type == CF_ARRAY_LENGTH) {
-            if (list_length(fe->args) != 2 || !IsA(lsecond(fe->args), Const)) {
+            if (list_length(fe->args) != 2) {
                 return false;
             }
 
             Const* dimension = (Const*)lsecond(fe->args);
-            if (dimension->constisnull || DatumGetInt32(dimension->constvalue) != 1) {
+            if (!is_nonnull_const(dimension) ||
+                DatumGetInt32(dimension->constvalue) != 1) {
                 return false;
             }
         }
@@ -1344,8 +1357,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
          */
         if (cdef && (cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
                      cdef->cf_type == CF_JSON_EXTRACT_PATH)) {
-            if (list_length(oe->args) != 2 || !IsA(lsecond(oe->args), Const) ||
-                ((Const*)lsecond(oe->args))->constisnull) {
+            if (list_length(oe->args) != 2 || !is_nonnull_const(lsecond(oe->args))) {
                 return false;
             }
 
@@ -1535,6 +1547,12 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             return false;
         }
 
+        /* ClickHouse requires constant separator */
+        if (agg->aggfnoid == F_STRING_AGG_TEXT_TEXT &&
+            !is_nonnull_const(lsecond_node(TargetEntry, agg->args)->expr)) {
+            return false;
+        }
+
         /* Features that ClickHouse doesn't support */
         if (AGGKIND_IS_ORDERED_SET(agg->aggkind) &&
             !chfdw_check_for_ordered_aggregate(agg)) {
@@ -1612,6 +1630,12 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         /* The regr_*() aggregates need ClickHouse 26.9 */
         if (cdef != NULL && cdef->cf_type == CF_REGR_AGG &&
             !server_version_ge(glob_cxt->root, glob_cxt->foreignrel, 26, 9)) {
+            return false;
+        }
+
+        /* ClickHouse requires constant separator */
+        if (wfunc->winfnoid == F_STRING_AGG_TEXT_TEXT &&
+            !is_nonnull_const(lsecond(wfunc->args))) {
             return false;
         }
 

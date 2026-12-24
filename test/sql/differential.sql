@@ -223,6 +223,11 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('date_trunc',            NULL, $q$SELECT id, date_trunc('day', ts), date_trunc('month', ts) FROM times$q$, NULL),
 ('date arithmetic',       NULL, $q$SELECT id FROM times WHERE d + 1 > '2024-01-15' AND ts + interval '1 hour' > '2024-01-15 11:00:00+00'$q$, NULL),
 ('array functions',       NULL, $q$SELECT id, cardinality(arr), 10 = ANY(arr), arr @> ARRAY[10] FROM arrs$q$, NULL),
+('concat_ws sep',         NULL, $q$SELECT id, concat_ws(pat, t, 'x') FROM strs GROUP BY 1, 2$q$, NULL),
+('array_to_string sep',   NULL, $q$SELECT id, array_to_string(tags, id::text) FROM arrs GROUP BY 1, 2$q$, NULL),
+('split_part sep',        NULL, $q$SELECT id, split_part(t, pat, 1) FROM strs GROUP BY 1, 2$q$, NULL),
+('string_to_array sep',   NULL, $q$SELECT id, string_to_array(t, pat) FROM strs GROUP BY 1, 2$q$, NULL),
+('string_to_array null',  NULL, $q$SELECT id, string_to_array(t, NULL) FROM strs GROUP BY 1, 2$q$, NULL),
 -- Aggregates
 ('count',                 NULL, $q$SELECT count(*), count(i), count(DISTINCT g) FROM nums$q$, NULL),
 ('sum min max',           NULL, $q$SELECT sum(i), sum(n), min(f), max(n) FROM nums WHERE id <= 7$q$, NULL),
@@ -233,6 +238,8 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('aggregate filter',      NULL, $q$SELECT count(*) FILTER (WHERE i > 10), sum(i) FILTER (WHERE g = 1) FROM nums$q$, NULL),
 ('min max text',          NULL, $q$SELECT min(t), max(t) FROM strs$q$, NULL),
 ('bool aggregates',       NULL, $q$SELECT a, bool_and(bl), bool_or(bl) FROM t1 GROUP BY a$q$, NULL),
+('string_agg sep',        NULL, $q$SELECT string_agg(v, s) FROM t1 JOIN t2 ON t1.id = t2.t1_id WHERE t1.id = 2$q$, NULL),
+('string_agg null',       NULL, $q$SELECT string_agg(s, NULL) FROM t1$q$, NULL),
 -- Joins and subqueries
 ('inner join',            NULL, $q$SELECT t1.id, t2.id FROM t1 JOIN t2 ON t1.id = t2.t1_id$q$, NULL),
 ('left join',             NULL, $q$SELECT t1.id, t2.id, t2.n FROM t1 LEFT JOIN t2 ON t1.id = t2.t1_id$q$, NULL),
@@ -248,6 +255,7 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('order by desc offset',  NULL, $q$SELECT id FROM nums ORDER BY f DESC NULLS LAST, id LIMIT 3 OFFSET 2$q$, NULL),
 ('row_number',            NULL, $q$SELECT id, row_number() OVER (PARTITION BY a ORDER BY id) FROM t1$q$, NULL),
 ('window sum',            NULL, $q$SELECT id, sum(a) OVER (ORDER BY id), count(*) OVER (PARTITION BY a) FROM t1$q$, NULL),
+('window string_agg sep', NULL, $q$SELECT id, string_agg(s, s) OVER (ORDER BY id) FROM t1$q$, NULL),
 ('window top one',        NULL, $q$SELECT * FROM (SELECT id, a, row_number() OVER (PARTITION BY a ORDER BY id) AS rn FROM t1) s WHERE rn = 1$q$, NULL),
 
 -- Known differences, with their issues

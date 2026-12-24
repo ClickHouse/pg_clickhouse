@@ -1966,9 +1966,10 @@ evaluated locally in other multibyte encodings:
 *   `cardinality`: [arrayFlattenedLength] on ClickHouse 26.9+, otherwise
     [length], which counts only the outer array
 *   `array_length(array, 1)`: `nullIf(length(array), 0)`
-*   `array_to_string`: [arrayStringConcat]
-*   `string_to_array`: [splitByString]
-*   `split_part`: [splitByString] + array subscript
+*   `array_to_string`: [arrayStringConcat] when the separator is a non-null constant
+*   `string_to_array`: [splitByString] when the separator is a non-null constant
+*   `split_part`: [splitByString] + array subscript when the separator is a
+    non-null constant
 *   `trim_array`: [arrayResize]
 *   `array_fill`: [arrayWithConstant]
 *   `array_reverse`: [arrayReverse]
@@ -1983,7 +1984,7 @@ evaluated locally in other multibyte encodings:
     only ASCII characters. Otherwise, PostgreSQL trims the string locally.
     *   `btrim(text, characters)`: [replaceRegexpAll]
     *   `ltrim(text, characters)` & `rtrim(text, characters)`: [replaceRegexpOne]
-*   `concat_ws`: [concatWithSeparator]
+*   `concat_ws`: [concatWithSeparator] when the separator is a non-null constant
 *   `lower(text)` & `upper(text)`:
     *   [lower] & [upper] when the collation uses `C` or `POSIX` rules for
         case conversion
@@ -2291,7 +2292,7 @@ These PostgreSQL aggregate functions pushdown to ClickHouse.
 *   [max]
 *   [stddev_pop]
 *   [stddev_samp / stddev]
-*   [string_agg]
+*   [string_agg] when the separator is a non-null constant
 *   [sum]
 *   [var_op]
 *   [var_samp /variance]
