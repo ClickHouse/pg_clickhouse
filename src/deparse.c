@@ -37,6 +37,7 @@
 #include "optimizer/tlist.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
+#include "parser/scansup.h"
 #include "regex/regex.h"
 #include "utils/array.h"
 #include "utils/arrayaccess.h"
@@ -1002,6 +1003,71 @@ trim_set(FuncExpr* fe) {
 }
 
 /*
+ * Send fixed offsets to match PostgreSQL. UTC+3 means three hours west
+ * of UTC, and CET means one hour east of UTC year-round.
+ * Return NULL to let PostgreSQL handle conversion locally.
+ */
+static char*
+ch_zone_name(Expr* zone) {
+    if (!IsA(zone, Const) || ((Const*)zone)->constisnull) {
+        return NULL;
+    }
+
+    /* PostgreSQL checks abbreviations before time zone names */
+    char* name = TextDatumGetCString(((Const*)zone)->constvalue);
+    char* abbr = downcase_truncate_identifier(name, strlen(name), false);
+    int type;
+    int offset;
+    pg_tz* tz;
+#if PG_VERSION_NUM >= 160000
+    DateTimeErrorExtra extra;
+    if (DecodeTimezoneAbbrev(0, abbr, &type, &offset, &tz, &extra) != 0) {
+        return NULL;
+    }
+#else
+    type = DecodeTimezoneAbbrev(0, abbr, &offset, &tz);
+#endif
+
+    long gmtoff = offset;
+    if (type == DYNTZ) {
+        /*
+         * Abbreviations like MSK have changed offsets over time, which
+         * ClickHouse doesn't support.
+         */
+        return NULL;
+    }
+    if (type != TZ && type != DTZ) {
+        tz = pg_tzset(name);
+        if (!tz) {
+            return NULL;
+        }
+        if (!pg_get_timezone_offset(tz, &gmtoff)) {
+            /*
+             * Return names like Europe/Berlin when offsets vary by date.
+             * Skip names with digits to avoid sending POSIX rules to ClickHouse.
+             */
+            const char* tzname = pg_get_timezone_name(tz);
+            return strpbrk(tzname, "0123456789") ? NULL : pstrdup(tzname);
+        }
+    }
+
+    if (gmtoff == 0) {
+        return pstrdup("UTC");
+    }
+    /* ClickHouse accepts offsets from -14 to +14 hours in 15-minute steps */
+    long minutes = labs(gmtoff) / SECS_PER_MINUTE;
+    if (gmtoff % (15 * SECS_PER_MINUTE) != 0 || minutes > 14 * MINS_PER_HOUR) {
+        return NULL;
+    }
+    return psprintf(
+        "Fixed/UTC%c%02ld:%02ld:00",
+        gmtoff < 0 ? '-' : '+',
+        minutes / MINS_PER_HOUR,
+        minutes % MINS_PER_HOUR
+    );
+}
+
+/*
  * Check if expression is safe to execute remotely, and return true if so.
  *
  * We must check that the expression contains only node types we can deparse,
@@ -1155,6 +1221,12 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         case F_LTRIM_TEXT_TEXT:
         case F_RTRIM_TEXT_TEXT:
             if (!trim_set(fe)) {
+                return false;
+            }
+            break;
+        case F_TIMEZONE_TEXT_TIMESTAMP:
+        case F_TIMEZONE_TEXT_TIMESTAMPTZ:
+            if (!ch_zone_name(linitial(fe->args))) {
                 return false;
             }
             break;
@@ -4684,7 +4756,7 @@ appendTimeZoneArg(Expr* arg, Expr* zone, deparse_expr_cxt* context) {
 
     if (zone) {
         appendStringInfoString(context->buf, ", ");
-        deparseExpr(zone, context);
+        deparseStringLiteral(context->buf, ch_zone_name(zone));
     } else if (type == TIMESTAMPOID || type == TIMESTAMPTZOID) {
         appendStringInfo(context->buf, ", %s", QUOTED_TZ);
     }
@@ -4723,7 +4795,7 @@ appendWallClock(Expr* arg, Expr* zone, deparse_expr_cxt* context) {
     }
     appendStringInfoString(buf, ", ");
     if (zone) {
-        deparseExpr(zone, context);
+        deparseStringLiteral(buf, ch_zone_name(zone));
     } else {
         appendStringInfoString(buf, QUOTED_TZ);
     }
@@ -4986,7 +5058,7 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
             appendWallClock(source, wall_zone, context);
             appendStringInfoString(buf, ", 6, ");
             if (to_tz) {
-                deparseExpr(zone, context);
+                deparseStringLiteral(buf, ch_zone_name(zone));
             } else {
                 appendStringInfoString(buf, QUOTED_TZ);
             }

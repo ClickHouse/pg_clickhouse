@@ -147,6 +147,42 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT count(*) FROM tz_bin.dates WHERE current_date - date(ts) > 0;
 SELECT count(*) FROM tz_bin.dates WHERE current_date - date(ts) > 0;
 
+-- Check that ClickHouse uses PostgreSQL's offsets for UTC+3, PST, and CET.
+SET session timezone = 'UTC';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT to_char(utc_ts AT TIME ZONE 'UTC+3', 'HH24:MI') AS posix,
+       to_char(utc_ts AT TIME ZONE '-05:30', 'HH24:MI') AS iso,
+       to_char(utc_ts AT TIME ZONE 'pst', 'HH24:MI') AS pst,
+       to_char(utc_ts AT TIME ZONE 'CET', 'HH24:MI') AS cet,
+       to_char(utc_ts AT TIME ZONE 'europe/berlin', 'HH24:MI') AS berlin,
+       (utc_ts AT TIME ZONE '-05:00')::date AS d,
+       (utc_ts AT TIME ZONE 'UTC') AT TIME ZONE 'UTC+3' AS r
+  FROM tz_bin.ts GROUP BY utc_ts ORDER BY utc_ts;
+SELECT to_char(utc_ts AT TIME ZONE 'UTC+3', 'HH24:MI') AS posix,
+       to_char(utc_ts AT TIME ZONE '-05:30', 'HH24:MI') AS iso,
+       to_char(utc_ts AT TIME ZONE 'pst', 'HH24:MI') AS pst,
+       to_char(utc_ts AT TIME ZONE 'CET', 'HH24:MI') AS cet,
+       to_char(utc_ts AT TIME ZONE 'europe/berlin', 'HH24:MI') AS berlin,
+       (utc_ts AT TIME ZONE '-05:00')::date AS d,
+       (utc_ts AT TIME ZONE 'UTC') AT TIME ZONE 'UTC+3' AS r
+  FROM tz_bin.ts GROUP BY utc_ts ORDER BY utc_ts;
+SELECT id FROM tz_bin.ts WHERE date_part('hour', utc_ts AT TIME ZONE 'UTC+3') = 7 ORDER BY id;
+SELECT id FROM tz_http.ts WHERE date_part('hour', utc_ts AT TIME ZONE 'UTC+3') = 7 ORDER BY id;
+
+-- Check that PostgreSQL handles zones unsupported by ClickHouse and zones computed per row.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM tz_bin.ts
+ WHERE date_part('hour', utc_ts AT TIME ZONE 'MSK') = 13
+   AND date_part('minute', utc_ts AT TIME ZONE '+00:10') = 50
+   AND date_part('hour', utc_ts AT TIME ZONE 'FOO5BAR,M3.2.0,M11.1.0') = 6
+   AND date_part('hour', utc_ts AT TIME ZONE left('UTC' || id, 3)) = 10;
+SELECT id FROM tz_bin.ts
+ WHERE date_part('hour', utc_ts AT TIME ZONE 'MSK') = 13
+   AND date_part('minute', utc_ts AT TIME ZONE '+00:10') = 50
+   AND date_part('hour', utc_ts AT TIME ZONE 'FOO5BAR,M3.2.0,M11.1.0') = 6
+   AND date_part('hour', utc_ts AT TIME ZONE left('UTC' || id, 3)) = 10;
+SELECT id FROM tz_bin.ts WHERE date_part('hour', utc_ts AT TIME ZONE 'bogus') = 1;
+
 -- Clean up.
 DROP USER MAPPING FOR CURRENT_USER SERVER tz_bin_svr;
 DROP SERVER tz_bin_svr CASCADE;

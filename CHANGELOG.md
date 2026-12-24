@@ -132,6 +132,11 @@ All notable changes to this project will be documented in this file. It uses the
     collations. Functions such as `length()` and `substring()` count characters
     correctly in non-UTF-8 databases. `ltrim()`, `rtrim()`, and `btrim()`
     no longer split UTF-8 characters ([#624]).
+*   Fixed `AT TIME ZONE` errors in ClickHouse for offsets and abbreviations
+    such as `UTC+3`, `-05:00`, and `PST`. Use fixed offset year-round for
+    `CET`, `EET`, `MET`, and `WET`, as in Postgres. Handle conversions in
+    Postgres when the time zone can vary by row or has no ClickHouse
+    equivalent ([#632]).
 
 ### 🚀 Distribution
 
@@ -200,6 +205,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#630 Don't cache a failed http server version lookup"
   [#624]: https://github.com/ClickHouse/pg_clickhouse/pull/624
     "ClickHouse/pg_clickhouse#624 Account for collation and encoding in string function pushdown"
+  [#632]: https://github.com/ClickHouse/pg_clickhouse/pull/632/changes
+    "ClickHouse/pg_clickhouse#632 Fix AT TIME ZONE with UTC offsets and abbreviations"
 
 ## [v0.11.1] — 2026-11-09
 

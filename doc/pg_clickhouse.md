@@ -1946,6 +1946,16 @@ evaluated locally in other multibyte encodings:
     When converting `timestamp` to `timestamptz`, local times skipped or
     repeated during daylight saving changes produce different results:
     ClickHouse chooses an earlier time than PostgreSQL.
+
+    pg_clickhouse sends conversions to ClickHouse only when the time zone is
+    constant. It uses PostgreSQL's fixed offsets for values such as `UTC+3`,
+    `-05:00`, and `PST`. For example, PostgreSQL reads `UTC+3` as three hours
+    west of UTC, so pg_clickhouse sends `Fixed/UTC-03:00:00` to ClickHouse.
+
+    ClickHouse accepts fixed offsets from −14 to +14 hours in 15-minute
+    steps. PostgreSQL handles all other fixed offsets locally, along with
+    POSIX daylight saving rules and abbreviations such as `MSK` whose offset
+    depends on the date.
 *   `array_position`: [indexOf] with [nullIf] to convert `0` to `NULL` and
     [arraySlice] when there's a third argument for the search starting index;
     note that `nan` currently [does not match]

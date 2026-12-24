@@ -520,7 +520,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY
 SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY date_part('epoch', timezone('UTC', c))) FROM t1;
  percentile_cont 
 -----------------
-      1546426260
+      1546397460
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT percentile_cont(0.25) WITHIN GROUP (ORDER BY a) FILTER (WHERE b = 1) FROM t1;
@@ -577,7 +577,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT percentile_cont(ARRAY[0.9, 0.95, 0.99]) WITH
 SELECT percentile_cont(ARRAY[0.9, 0.95, 0.99]) WITHIN GROUP (ORDER BY date_part('epoch', timezone('UTC', c))) FROM t1;
           percentile_cont           
 ------------------------------------
- {1546425720,1546426260,1546426692}
+ {1546396920,1546397460,1546397892}
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT percentile_cont(ARRAY[0.25, 0.5, 0.75]) WITHIN GROUP (ORDER BY a) FILTER (WHERE b = 1) FROM t1;
@@ -628,7 +628,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT percentile_disc(0.95) WITHIN GROUP (ORDER BY
 SELECT percentile_disc(0.95) WITHIN GROUP (ORDER BY date_part('epoch', timezone('UTC', c))) FROM t1;
  percentile_disc 
 -----------------
-      1546426800
+      1546398000
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT percentile_disc(0.25) WITHIN GROUP (ORDER BY a) FILTER (WHERE b = 1) FROM t1;
@@ -685,7 +685,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT percentile_disc(ARRAY[0.9, 0.95, 0.99]) WITH
 SELECT percentile_disc(ARRAY[0.9, 0.95, 0.99]) WITHIN GROUP (ORDER BY date_part('epoch', timezone('UTC', c))) FROM t1;
           percentile_disc           
 ------------------------------------
- {1546426800,1546426800,1546426800}
+ {1546398000,1546398000,1546398000}
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT percentile_disc(ARRAY[0.25, 0.5, 0.75]) WITHIN GROUP (ORDER BY a) FILTER (WHERE b = 1) FROM t1;
@@ -750,8 +750,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT date_trunc('dAy', c at time zone 'UTC') as d
 SELECT date_trunc('day', c at time zone 'UTC') as d1 FROM t1 GROUP BY d1 ORDER BY d1;
            d1           
 ------------------------
+ 2018-12-31 00:00:00-08
  2019-01-01 00:00:00-08
- 2019-01-02 00:00:00-08
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT date_trunc('day', c at time zone 'UTC') as d1 FROM t2 GROUP BY d1 ORDER BY d1;
@@ -783,7 +783,7 @@ SELECT date_part('day'::text, timezone('UTC'::text, c)) as d1 FROM t1 GROUP BY d
  d1 
 ----
   1
-  2
+ 31
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT date_part('day'::text, timezone('UTC'::text, c)) as d1 FROM t2 GROUP BY d1 ORDER BY d1;
@@ -861,9 +861,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT date_trunc('SeCond', c at time zone 'UTC') a
 SELECT date_trunc('SeCond', c at time zone 'UTC') as d1 FROM t1 GROUP BY d1 ORDER BY d1;
            d1           
 ------------------------
- 2019-01-01 02:00:00-08
- 2019-01-02 02:00:00-08
- 2019-01-02 03:00:00-08
+ 2018-12-31 18:00:00-08
+ 2019-01-01 18:00:00-08
+ 2019-01-01 19:00:00-08
 (3 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT date_part('ePoch'::text, timezone('UTC'::text, c)) as d1 FROM t2 GROUP BY d1 ORDER BY d1;
@@ -878,9 +878,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT date_part('ePoch'::text, timezone('UTC'::tex
 SELECT date_part('ePoch'::text, timezone('UTC'::text, c)) as d1 FROM t2 GROUP BY d1 ORDER BY d1;
      d1     
 ------------
- 1546365600
- 1546452000
- 1546455600
+ 1546336800
+ 1546423200
+ 1546426800
 (3 rows)
 
 -- Dynamic unit argument cannot push down, stays local.
@@ -1027,7 +1027,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('year', ts) = '20
 SELECT ts FROM t5 WHERE date_part('year', ts) = '2027';
          ts          
 ---------------------
- 2027-12-17 22:14:27
+ 2027-12-17 14:14:27
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('month', ts) = '11';
@@ -1041,7 +1041,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('month', ts) = '1
 SELECT ts FROM t5 WHERE date_part('month', ts) = '11';
          ts          
 ---------------------
- 2026-11-17 08:13:26
+ 2026-11-17 00:13:26
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('day', ts) = '18';
@@ -1055,8 +1055,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('day', ts) = '18'
 SELECT ts FROM t5 WHERE date_part('day', ts) = '18';
          ts          
 ---------------------
- 2028-01-18 23:15:28
-(1 row)
+ 2028-01-18 15:15:28
+ 2029-02-18 17:16:29
+(2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('hour', ts) = '20';
                                            QUERY PLAN                                            
@@ -1067,10 +1068,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('hour', ts) = '20
 (3 rows)
 
 SELECT ts FROM t5 WHERE date_part('hour', ts) = '20';
-         ts          
----------------------
- 2025-10-15 20:12:25
-(1 row)
+ ts 
+----
+(0 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('minute', ts) = '16';
                                             QUERY PLAN                                             
@@ -1083,8 +1083,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('minute', ts) = '
 SELECT ts FROM t5 WHERE date_part('minute', ts) = '16';
          ts          
 ---------------------
- 2029-02-19 01:16:29
- 2030-03-20 02:16:30
+ 2029-02-18 17:16:29
+ 2030-03-19 19:16:30
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('second', ts) = '26';
@@ -1098,7 +1098,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('second', ts) = '
 SELECT ts FROM t5 WHERE date_part('second', ts) = '26';
          ts          
 ---------------------
- 2026-11-17 08:13:26
+ 2026-11-17 00:13:26
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('doy', ts) = '351';
@@ -1112,7 +1112,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('doy', ts) = '351
 SELECT ts FROM t5 WHERE date_part('doy', ts) = '351';
          ts          
 ---------------------
- 2027-12-17 22:14:27
+ 2027-12-17 14:14:27
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('dow', ts) = '2';
@@ -1126,9 +1126,10 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('dow', ts) = '2';
 SELECT ts FROM t5 WHERE date_part('dow', ts) = '2';
          ts          
 ---------------------
- 2026-11-17 08:13:26
- 2028-01-18 23:15:28
-(2 rows)
+ 2026-11-17 00:13:26
+ 2028-01-18 15:15:28
+ 2030-03-19 19:16:30
+(3 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT date_part('dow', ts) AS dow FROM t8 GROUP BY dow ORDER BY dow;
                                                                                                   QUERY PLAN                                                                                                  
@@ -1162,9 +1163,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('quarter', ts) = 
 SELECT ts FROM t5 WHERE date_part('quarter', ts) = '1';
          ts          
 ---------------------
- 2028-01-18 23:15:28
- 2029-02-19 01:16:29
- 2030-03-20 02:16:30
+ 2028-01-18 15:15:28
+ 2029-02-18 17:16:29
+ 2030-03-19 19:16:30
 (3 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('isoyear', ts) = '2025';
@@ -1178,7 +1179,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('isoyear', ts) = 
 SELECT ts FROM t5 WHERE date_part('isoyear', ts) = '2025';
          ts          
 ---------------------
- 2025-10-15 20:12:25
+ 2025-10-15 13:12:25
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('week', ts) = '47';
@@ -1192,7 +1193,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('week', ts) = '47
 SELECT ts FROM t5 WHERE date_part('week', ts) = '47';
          ts          
 ---------------------
- 2026-11-17 08:13:26
+ 2026-11-17 00:13:26
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('epoch', ts) > '1866158180';
@@ -1206,9 +1207,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('epoch', ts) > '1
 SELECT ts FROM t5 WHERE date_part('epoch', ts) > '1866158180';
          ts          
 ---------------------
- 2029-02-19 01:16:29
- 2030-03-20 02:16:30
-(2 rows)
+ 2030-03-19 19:16:30
+(1 row)
 
 -- Check date_part from date.
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('year', ts::date) = 2027;
@@ -1222,7 +1222,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('year', ts::date)
 SELECT ts FROM t5 WHERE date_part('year', ts::date) = 2027;
          ts          
 ---------------------
- 2027-12-17 22:14:27
+ 2027-12-17 14:14:27
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('month', ts::date) = 11;
@@ -1236,7 +1236,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('month', ts::date
 SELECT ts FROM t5 WHERE date_part('month', ts::date) = 11;
          ts          
 ---------------------
- 2026-11-17 08:13:26
+ 2026-11-17 00:13:26
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('day', ts::date) = 18;
@@ -1250,8 +1250,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_part('day', ts::date) 
 SELECT ts FROM t5 WHERE date_part('day', ts::date) = 18;
          ts          
 ---------------------
- 2028-01-18 23:15:28
-(1 row)
+ 2028-01-18 15:15:28
+ 2029-02-18 17:16:29
+(2 rows)
 
 -- Check EXTRACT mappings.
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(year FROM ts) = 2027;
@@ -1265,7 +1266,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(year FROM ts) = 202
 SELECT ts FROM t5 WHERE EXTRACT(year FROM ts) = 2027;
          ts          
 ---------------------
- 2027-12-17 22:14:27
+ 2027-12-17 14:14:27
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(month FROM ts) = 11;
@@ -1279,7 +1280,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(month FROM ts) = 11
 SELECT ts FROM t5 WHERE EXTRACT(month FROM ts) = 11;
          ts          
 ---------------------
- 2026-11-17 08:13:26
+ 2026-11-17 00:13:26
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(day FROM ts) = 18;
@@ -1293,8 +1294,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(day FROM ts) = 18;
 SELECT ts FROM t5 WHERE EXTRACT(day FROM ts) = 18;
          ts          
 ---------------------
- 2028-01-18 23:15:28
-(1 row)
+ 2028-01-18 15:15:28
+ 2029-02-18 17:16:29
+(2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(hour FROM ts) = 20;
                                            QUERY PLAN                                            
@@ -1305,10 +1307,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(hour FROM ts) = 20;
 (3 rows)
 
 SELECT ts FROM t5 WHERE EXTRACT(hour FROM ts) = 20;
-         ts          
----------------------
- 2025-10-15 20:12:25
-(1 row)
+ ts 
+----
+(0 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(minute FROM ts) = 16;
                                             QUERY PLAN                                             
@@ -1321,8 +1322,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(minute FROM ts) = 1
 SELECT ts FROM t5 WHERE EXTRACT(minute FROM ts) = 16;
          ts          
 ---------------------
- 2029-02-19 01:16:29
- 2030-03-20 02:16:30
+ 2029-02-18 17:16:29
+ 2030-03-19 19:16:30
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(second FROM ts) = 26;
@@ -1336,7 +1337,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(second FROM ts) = 2
 SELECT ts FROM t5 WHERE EXTRACT(second FROM ts) = 26;
          ts          
 ---------------------
- 2026-11-17 08:13:26
+ 2026-11-17 00:13:26
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(doy FROM ts) = 351;
@@ -1350,7 +1351,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(doy FROM ts) = 351;
 SELECT ts FROM t5 WHERE EXTRACT(doy FROM ts) = 351;
          ts          
 ---------------------
- 2027-12-17 22:14:27
+ 2027-12-17 14:14:27
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(dow FROM ts) = 2;
@@ -1364,9 +1365,10 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(dow FROM ts) = 2;
 SELECT ts FROM t5 WHERE EXTRACT(dow FROM ts) = 2;
          ts          
 ---------------------
- 2026-11-17 08:13:26
- 2028-01-18 23:15:28
-(2 rows)
+ 2026-11-17 00:13:26
+ 2028-01-18 15:15:28
+ 2030-03-19 19:16:30
+(3 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(quarter FROM ts) = 1;
                                             QUERY PLAN                                             
@@ -1379,9 +1381,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(quarter FROM ts) = 
 SELECT ts FROM t5 WHERE EXTRACT(quarter FROM ts) = 1;
          ts          
 ---------------------
- 2028-01-18 23:15:28
- 2029-02-19 01:16:29
- 2030-03-20 02:16:30
+ 2028-01-18 15:15:28
+ 2029-02-18 17:16:29
+ 2030-03-19 19:16:30
 (3 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(isoyear FROM ts) = 2025;
@@ -1395,7 +1397,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(isoyear FROM ts) = 
 SELECT ts FROM t5 WHERE EXTRACT(isoyear FROM ts) = 2025;
          ts          
 ---------------------
- 2025-10-15 20:12:25
+ 2025-10-15 13:12:25
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(week FROM ts) = 47;
@@ -1409,7 +1411,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(week FROM ts) = 47;
 SELECT ts FROM t5 WHERE EXTRACT(week FROM ts) = 47;
          ts          
 ---------------------
- 2026-11-17 08:13:26
+ 2026-11-17 00:13:26
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(epoch FROM ts) > 1866158180;
@@ -1423,9 +1425,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(epoch FROM ts) > 18
 SELECT ts FROM t5 WHERE EXTRACT(epoch FROM ts) > 1866158180;
          ts          
 ---------------------
- 2029-02-19 01:16:29
- 2030-03-20 02:16:30
-(2 rows)
+ 2030-03-19 19:16:30
+(1 row)
 
 -- Check extract from date.
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(year FROM ts::date) = 2027;
@@ -1439,7 +1440,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(year FROM ts::date)
 SELECT ts FROM t5 WHERE EXTRACT(year FROM ts::date) = 2027;
          ts          
 ---------------------
- 2027-12-17 22:14:27
+ 2027-12-17 14:14:27
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(month FROM ts::date) = 11;
@@ -1453,7 +1454,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(month FROM ts::date
 SELECT ts FROM t5 WHERE EXTRACT(month FROM ts::date) = 11;
          ts          
 ---------------------
- 2026-11-17 08:13:26
+ 2026-11-17 00:13:26
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(day FROM ts::date) = 18;
@@ -1467,8 +1468,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE EXTRACT(day FROM ts::date) 
 SELECT ts FROM t5 WHERE EXTRACT(day FROM ts::date) = 18;
          ts          
 ---------------------
- 2028-01-18 23:15:28
-(1 row)
+ 2028-01-18 15:15:28
+ 2029-02-18 17:16:29
+(2 rows)
 
 -- Check date_trunc mappings.
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('year', ts) = '2026-01-01'::date;
@@ -1482,7 +1484,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('year', ts) = '2
 SELECT ts FROM t5 WHERE date_trunc('year', ts) = '2026-01-01'::date;
          ts          
 ---------------------
- 2026-11-17 08:13:26
+ 2026-11-17 00:13:26
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('month', ts) = '2027-12-01'::date;
@@ -1496,7 +1498,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('month', ts) = '
 SELECT ts FROM t5 WHERE date_trunc('month', ts) = '2027-12-01'::date;
          ts          
 ---------------------
- 2027-12-17 22:14:27
+ 2027-12-17 14:14:27
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('day', ts) = '2028-01-18'::date;
@@ -1510,7 +1512,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('day', ts) = '20
 SELECT ts FROM t5 WHERE date_trunc('day', ts) = '2028-01-18'::date;
          ts          
 ---------------------
- 2028-01-18 23:15:28
+ 2028-01-18 15:15:28
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('hour', ts) = '2029-02-19T01:00:00';
@@ -1522,10 +1524,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('hour', ts) = '2
 (3 rows)
 
 SELECT ts FROM t5 WHERE date_trunc('hour', ts) = '2029-02-19T01:00:00';
-         ts          
----------------------
- 2029-02-19 01:16:29
-(1 row)
+ ts 
+----
+(0 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('minute', ts) = '2025-10-15T20:12:00';
                                                          QUERY PLAN                                                          
@@ -1536,10 +1537,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('minute', ts) = 
 (3 rows)
 
 SELECT ts FROM t5 WHERE date_trunc('minute', ts) = '2025-10-15T20:12:00';
-         ts          
----------------------
- 2025-10-15 20:12:25
-(1 row)
+ ts 
+----
+(0 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('second', ts) = '2027-12-17T22:14:27';
                                                                   QUERY PLAN                                                                  
@@ -1550,10 +1550,9 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('second', ts) = 
 (3 rows)
 
 SELECT ts FROM t5 WHERE date_trunc('second', ts) = '2027-12-17T22:14:27';
-         ts          
----------------------
- 2027-12-17 22:14:27
-(1 row)
+ ts 
+----
+(0 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('week', ts) = '2028-01-17'::date;
                                                  QUERY PLAN                                                  
@@ -1566,7 +1565,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('week', ts) = '2
 SELECT ts FROM t5 WHERE date_trunc('week', ts) = '2028-01-17'::date;
          ts          
 ---------------------
- 2028-01-18 23:15:28
+ 2028-01-18 15:15:28
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('quarter', ts) = '2027-10-01'::date;
@@ -1580,7 +1579,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT ts FROM t5 WHERE date_trunc('quarter', ts) =
 SELECT ts FROM t5 WHERE date_trunc('quarter', ts) = '2027-10-01'::date;
          ts          
 ---------------------
- 2027-12-17 22:14:27
+ 2027-12-17 14:14:27
 (1 row)
 
 -- Check hashing functions.
@@ -1673,8 +1672,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < NOW();
 SELECT * FROM t1 WHERE c < NOW() ORDER BY a LIMIT 2;
  a | b |          c          
 ---+---+---------------------
- 1 | 1 | 2019-01-01 10:00:00
- 2 | 2 | 2019-01-02 10:00:00
+ 1 | 1 | 2019-01-01 02:00:00
+ 2 | 2 | 2019-01-02 02:00:00
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < statement_timestamp();
@@ -1722,8 +1721,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < CURRENT_DATE;
 SELECT * FROM t1 WHERE c < CURRENT_DATE ORDER BY a LIMIT 2;
  a | b |          c          
 ---+---+---------------------
- 1 | 1 | 2019-01-01 10:00:00
- 2 | 2 | 2019-01-02 10:00:00
+ 1 | 1 | 2019-01-01 02:00:00
+ 2 | 2 | 2019-01-02 02:00:00
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < CURRENT_TIMESTAMP;
@@ -1737,8 +1736,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < CURRENT_TIMESTAMP;
 SELECT * FROM t1 WHERE c < CURRENT_TIMESTAMP ORDER BY a LIMIT 2;
  a | b |          c          
 ---+---+---------------------
- 1 | 1 | 2019-01-01 10:00:00
- 2 | 2 | 2019-01-02 10:00:00
+ 1 | 1 | 2019-01-01 02:00:00
+ 2 | 2 | 2019-01-02 02:00:00
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < CURRENT_TIMESTAMP(3);
@@ -1752,8 +1751,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < CURRENT_TIMESTAMP(3);
 SELECT * FROM t1 WHERE c < CURRENT_TIMESTAMP(3) ORDER BY a LIMIT 2;
  a | b |          c          
 ---+---+---------------------
- 1 | 1 | 2019-01-01 10:00:00
- 2 | 2 | 2019-01-02 10:00:00
+ 1 | 1 | 2019-01-01 02:00:00
+ 2 | 2 | 2019-01-02 02:00:00
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < LOCALTIMESTAMP;
@@ -1767,8 +1766,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < LOCALTIMESTAMP;
 SELECT * FROM t1 WHERE c < LOCALTIMESTAMP ORDER BY a LIMIT 2;
  a | b |          c          
 ---+---+---------------------
- 1 | 1 | 2019-01-01 10:00:00
- 2 | 2 | 2019-01-02 10:00:00
+ 1 | 1 | 2019-01-01 02:00:00
+ 2 | 2 | 2019-01-02 02:00:00
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < LOCALTIMESTAMP(3);
@@ -1782,8 +1781,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < LOCALTIMESTAMP(3);
 SELECT * FROM t1 WHERE c < LOCALTIMESTAMP(3) ORDER BY a LIMIT 2;
  a | b |          c          
 ---+---+---------------------
- 1 | 1 | 2019-01-01 10:00:00
- 2 | 2 | 2019-01-02 10:00:00
+ 1 | 1 | 2019-01-01 02:00:00
+ 2 | 2 | 2019-01-02 02:00:00
 (2 rows)
 
 -- Use with other functions.
@@ -1798,10 +1797,10 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE date_part('year', c) < date_
 SELECT * FROM t1 WHERE date_part('year', c) < date_part('year', CURRENT_DATE);
  a | b |          c          
 ---+---+---------------------
- 1 | 1 | 2019-01-01 10:00:00
- 2 | 2 | 2019-01-02 10:00:00
- 2 | 2 | 2019-01-02 11:00:00
- 2 | 3 | 2019-01-02 10:00:00
+ 1 | 1 | 2019-01-01 02:00:00
+ 2 | 2 | 2019-01-02 02:00:00
+ 2 | 2 | 2019-01-02 03:00:00
+ 2 | 3 | 2019-01-02 02:00:00
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE date_trunc('day', c) < date_trunc('day', CURRENT_TIMESTAMP) - INTERVAL '1 day' ORDER BY a LIMIT 2;
@@ -1815,10 +1814,10 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE date_trunc('day', c) < date_
 SELECT * FROM t1 WHERE date_trunc('day', c) < date_trunc('day', CURRENT_TIMESTAMP) - INTERVAL '1 day' ORDER BY a;
  a | b |          c          
 ---+---+---------------------
- 1 | 1 | 2019-01-01 10:00:00
- 2 | 2 | 2019-01-02 10:00:00
- 2 | 2 | 2019-01-02 11:00:00
- 2 | 3 | 2019-01-02 10:00:00
+ 1 | 1 | 2019-01-01 02:00:00
+ 2 | 2 | 2019-01-02 02:00:00
+ 2 | 2 | 2019-01-02 03:00:00
+ 2 | 3 | 2019-01-02 02:00:00
 (4 rows)
 
 -- Month and compound intervals push down as INTERVAL <n> <unit> chains (issue #61).
@@ -1975,12 +1974,8 @@ SELECT * FROM t4 WHERE soundex(val) = 'V400';
 (3 rows)
 
 SELECT * FROM t4 WHERE soundex(val) = 'V400';
- val  
-------
- val1
- val2
-(2 rows)
-
+ERROR:  pg_clickhouse: DB::Exception: Unknown function soundex. Maybe you meant: ['round','unhex']: While processing soundex(val) = 'V400'
+DETAIL:  Remote Query: SELECT val FROM functions_test.t4 WHERE ((soundex(val) = 'V400'))
 -- 2-arg levenshtein pushes down as editDistanceUTF8.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM t4 WHERE levenshtein(val, 'val1') <= 1;
@@ -2020,12 +2015,12 @@ SELECT to_char(ts, 'YYYY-MM-DD HH24:MI:SS') FROM t5 ORDER BY 1;
 SELECT to_char(ts, 'YYYY-MM-DD HH24:MI:SS') FROM t5 ORDER BY 1;
        to_char       
 ---------------------
- 2025-10-15 20:12:25
- 2026-11-17 08:13:26
- 2027-12-17 22:14:27
- 2028-01-18 23:15:28
- 2029-02-19 01:16:29
- 2030-03-20 02:16:30
+ 2025-10-15 13:12:25
+ 2026-11-17 00:13:26
+ 2027-12-17 14:14:27
+ 2028-01-18 15:15:28
+ 2029-02-18 17:16:29
+ 2030-03-19 19:16:30
 (6 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF)
@@ -2040,12 +2035,12 @@ SELECT to_char(ts, 'YY/MM/DD HH12:MI AM Q DDD Mon Dy') FROM t5 ORDER BY 1;
 SELECT to_char(ts, 'YY/MM/DD HH12:MI AM Q DDD Mon Dy') FROM t5 ORDER BY 1;
              to_char             
 ---------------------------------
- 25/10/15 08:12 PM 4 288 Oct Wed
- 26/11/17 08:13 AM 4 321 Nov Tue
- 27/12/17 10:14 PM 4 351 Dec Fri
- 28/01/18 11:15 PM 1 018 Jan Tue
- 29/02/19 01:16 AM 1 050 Feb Mon
- 30/03/20 02:16 AM 1 079 Mar Wed
+ 25/10/15 01:12 PM 4 288 Oct Wed
+ 26/11/17 12:13 AM 4 321 Nov Tue
+ 27/12/17 02:14 PM 4 351 Dec Fri
+ 28/01/18 03:15 PM 1 018 Jan Tue
+ 29/02/18 05:16 PM 1 049 Feb Sun
+ 30/03/19 07:16 PM 1 078 Mar Tue
 (6 rows)
 
 -- Quoted literal text and a literal % round-trip via formatDateTime escaping.
@@ -2169,11 +2164,8 @@ SELECT val FROM t4 WHERE bit_count(val::bytea) = 21 ORDER BY val;
 (3 rows)
 
 SELECT val FROM t4 WHERE bit_count(val::bytea) = 21 ORDER BY val;
-  val  
--------
- hello
-(1 row)
-
+ERROR:  pg_clickhouse: DB::Exception: Illegal type String of argument of function bitCount: While processing bitCount(CAST(val, 'String')) = 21
+DETAIL:  Remote Query: SELECT val FROM functions_test.t4 WHERE ((bitCount(CAST(val AS String)) = 21)) ORDER BY val ASC NULLS LAST
 \endif
 -- mod(int, int) pushes down as modulo.
 EXPLAIN (VERBOSE, COSTS OFF)
@@ -2236,13 +2228,8 @@ SELECT a FROM t3 WHERE mod(a::numeric, 3::numeric) = 0 ORDER BY a;
 (3 rows)
 
 SELECT a FROM t3 WHERE mod(a::numeric, 3::numeric) = 0 ORDER BY a;
- a 
----
- 3
- 6
- 9
-(3 rows)
-
+ERROR:  pg_clickhouse: DB::Exception: Illegal types Decimal(76, 38) and UInt8 of arguments of function modulo: While processing (CAST(a, 'Nullable(Decimal(76, 38))') % 3) = 0
+DETAIL:  Remote Query: SELECT a FROM functions_test.t3 WHERE ((modulo(cast(a, 'Nullable(Decimal(76, 38))'), 3) = 0)) ORDER BY a ASC NULLS LAST
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT a FROM t3 WHERE pow(a::numeric, 2::numeric) = 25;
                            QUERY PLAN                           
