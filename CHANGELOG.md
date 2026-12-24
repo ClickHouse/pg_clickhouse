@@ -154,6 +154,11 @@ All notable changes to this project will be documented in this file. It uses the
     as `join_use_nulls 1` and `final 1`. ClickHouse applied them to the
     materialized views of the table, which could fail the `INSERT` after
     storing its rows, or change the rows a view stored ([#601]).
+*   Fixed date and timestamp arithmetic with a computed interval, such as
+    `date + n * interval '1 day'`, which added 86400 days per `n`, and errors
+    for intervals with months in expressions such as `n * interval '1 month'`.
+    Postgres now evaluates these expressions, as well as comparisons with an
+    interval constant that has months or a fraction of a second ([#571]).
 
 ### 🚀 Distribution
 
@@ -234,6 +239,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#633 Fix pushdown where ClickHouse only accepts constants"
   [#601]: https://github.com/ClickHouse/pg_clickhouse/issues/601
     "ClickHouse/pg_clickhouse#601 INSERT sends the built-in SELECT settings, and ClickHouse applies them to materialized views"
+  [#571]: https://github.com/ClickHouse/pg_clickhouse/issues/571
+    "ClickHouse/pg_clickhouse#571 date + n * interval '1 day' adds 86400 days per n"
 
 ## [v0.11.1] — 2026-11-09
 

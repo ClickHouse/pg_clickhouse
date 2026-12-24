@@ -41,6 +41,12 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('date parts',            NULL, $q$SELECT id, extract(year FROM d), extract(month FROM d), extract(day FROM d) FROM times$q$, NULL),
 ('date_trunc',            NULL, $q$SELECT id, date_trunc('day', ts), date_trunc('month', ts) FROM times$q$, NULL),
 ('date arithmetic',       NULL, $q$SELECT id FROM times WHERE d + 1 > '2024-01-15' AND ts + interval '1 hour' > '2024-01-15 11:00:00+00'$q$, NULL),
+('interval times column', NULL, $q$SELECT id, d + id * interval '1 day', ts - id * interval '1 month 2 hours' FROM times GROUP BY 1, 2, 3$q$, NULL),
+('interval times filter', NULL, $q$SELECT id FROM times WHERE d + id * interval '1 day' < DATE '2024-02-01'$q$, NULL),
+('interval expressions',  NULL, $q$SELECT id, d + interval '3 days' / id, d + (interval '1 day' + id * interval '1 day') FROM times GROUP BY 1, 2, 3$q$, NULL),
+('interval case',         NULL, $q$SELECT id, d + CASE WHEN id = 1 THEN interval '1 day' ELSE interval '1 month' END FROM times GROUP BY 1, 2$q$, NULL),
+('interval constant',     NULL, $q$SELECT id FROM times WHERE ts2 - ts > interval '0.5 seconds'$q$, NULL),
+('interval in months',    NULL, $q$SELECT id FROM times WHERE ts2 - ts < interval '1 month'$q$, NULL),
 ('array functions',       NULL, $q$SELECT id, cardinality(arr), 10 = ANY(arr), arr @> ARRAY[10] FROM arrs$q$, NULL),
 ('concat_ws sep',         NULL, $q$SELECT id, concat_ws(pat, t, 'x') FROM strs GROUP BY 1, 2$q$, NULL),
 ('array_to_string sep',   NULL, $q$SELECT id, array_to_string(tags, id::text) FROM arrs GROUP BY 1, 2$q$, NULL),
@@ -104,7 +110,6 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('numeric to text',       '#546', $q$SELECT id, n::text FROM nums GROUP BY 1, 2$q$, NULL),
 ('float to int',          '#547', $q$SELECT id, f::int FROM nums WHERE id <= 7 GROUP BY 1, 2$q$, NULL),
 ('timestamp difference',  '#548', $q$SELECT id, ts2 - ts FROM times GROUP BY 1, 2$q$, NULL),
-('interval constant',     '#548', $q$SELECT id FROM times WHERE ts2 - ts > interval '0.5 seconds'$q$, NULL),
 ('extract isodow',        '#549', $q$SELECT id FROM times WHERE extract(isodow FROM d) = 1$q$, NULL),
 ('extract second',        '#550', $q$SELECT id FROM times WHERE extract(second FROM ts) > 45.5$q$, NULL),
 ('extract epoch range',   '#550', $q$SELECT id FROM old_times WHERE extract(epoch FROM ts) < 0$q$, NULL),
@@ -151,6 +156,12 @@ SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORD
  date parts            |       | same
  date_trunc            |       | same
  date arithmetic       |       | same
+ interval times column |       | same
+ interval times filter |       | same
+ interval expressions  |       | same
+ interval case         |       | same
+ interval constant     |       | same
+ interval in months    |       | same
  array functions       |       | same
  concat_ws sep         |       | same
  array_to_string sep   |       | same
@@ -210,7 +221,6 @@ SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORD
  numeric to text       | #546  | ERROR
  float to int          | #547  | DIFFERENT
  timestamp difference  | #548  | ERROR
- interval constant     | #548  | DIFFERENT
  extract isodow        | #549  | ERROR
  extract second        | #550  | DIFFERENT
  extract epoch range   | #550  | ERROR
@@ -227,7 +237,7 @@ SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORD
  nan comparison        | #561  | DIFFERENT
  var_pop               | #562  | DIFFERENT
  avg                   | #568  | DIFFERENT
-(100 rows)
+(105 rows)
 
 -- A known difference that is the same now, or a difference without an issue
 SELECT name, issue, status FROM differential.statuses

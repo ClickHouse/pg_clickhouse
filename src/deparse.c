@@ -933,17 +933,24 @@ is_numeric_text(Datum d) {
     return numeric;
 }
 
-/* Datetime +/- interval Param, which deparseIntervalOp splits into parts */
+/* Datetime +/- interval, which deparseIntervalOp handles */
 static bool
-is_interval_param_op(OpExpr* oe) {
-    if (list_length(oe->args) != 2 || !IsA(lsecond(oe->args), Param) ||
-        ((Param*)lsecond(oe->args))->paramkind == PARAM_MULTIEXPR) {
-        return false;
-    }
-
+is_datetime_interval_op(OpExpr* oe) {
     CustomObjectDef* cdef = chfdw_check_for_custom_operator(oe->opno, NULL);
+
     return cdef && (cdef->cf_type == CF_DATETIME_PL_INTERVAL ||
                     cdef->cf_type == CF_DATETIME_MI_INTERVAL);
+}
+
+/* deparseConst sends an interval as whole seconds, which cannot hold months */
+static bool
+is_whole_seconds(Const* c) {
+    if (c->constisnull) {
+        return true;
+    }
+
+    Interval* span = DatumGetIntervalP(c->constvalue);
+    return span->month == 0 && span->time % USECS_PER_SEC == 0;
 }
 
 /*
@@ -1125,6 +1132,11 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         }
     } break;
     case T_Const:
+        /* is_datetime_interval_op ships any interval constant */
+        if (((Const*)node)->consttype == INTERVALOID &&
+            !is_whole_seconds((Const*)node)) {
+            return false;
+        }
         break;
     case T_Param: {
         Param* p = (Param*)node;
@@ -1146,7 +1158,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             return false;
         }
 
-        /* is_interval_param_op ships interval params, others stay local */
+        /* is_datetime_interval_op ships interval params, others stay local */
         if (p->paramtype == INTERVALOID) {
             return false;
         }
@@ -1385,7 +1397,33 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             break;
         }
 
-        if (is_interval_param_op(oe)) {
+        if (is_datetime_interval_op(oe)) {
+            Node* span = lsecond(oe->args);
+
+            /*
+             * deparseIntervalOp writes a constant or a parameter with its
+             * units. A column has a ClickHouse Interval type, and a cast from
+             * text names its unit. ClickHouse would read the number that any
+             * other expression gives as days for a date, so keep it local.
+             */
+            switch (nodeTag(span)) {
+            case T_Const:
+                break;
+            case T_Param:
+                if (((Param*)span)->paramkind == PARAM_MULTIEXPR) {
+                    return false;
+                }
+                break;
+            case T_Var:
+            case T_CoerceViaIO:
+                if (!foreign_expr_walker(span, glob_cxt, EXPR_CTX_EXACT)) {
+                    return false;
+                }
+                break;
+            default:
+                return false;
+            }
+
             if (!foreign_expr_walker(linitial(oe->args), glob_cxt, EXPR_CTX_EXACT)) {
                 return false;
             }
