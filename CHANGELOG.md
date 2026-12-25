@@ -171,6 +171,9 @@ All notable changes to this project will be documented in this file. It uses the
     because the condition was not sent ([#641]).
 *   Fixed a `CASE` on a boolean value, such as `CASE col WHEN true`, which
     failed with "unsupported expression type for deparse" ([#642]).
+*   `UPDATE` and `DELETE` with a condition that is always false, such as
+    `WHERE false` or `WHERE id = NULL`, now change no rows instead of raising an
+    error ([#637]).
 
 ### 🚀 Distribution
 
@@ -261,6 +264,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#641 Send the FILTER condition of string_agg"
   [#642]: https://github.com/ClickHouse/pg_clickhouse/pull/642
     "ClickHouse/pg_clickhouse#642 Fix CASE on a boolean value"
+  [#637]: https://github.com/ClickHouse/pg_clickhouse/pull/637
+    "ClickHouse/pg_clickhouse#637 Allow UPDATE and DELETE with an always-false condition"
 
 ## [v0.11.1] — 2026-11-09
 
