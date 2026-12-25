@@ -177,7 +177,6 @@ typedef struct CHFdwRelationInfo {
     /* Cached catalog information. */
     ForeignTable* table;
     ForeignServer* server;
-    UserMapping* user; /* only set in use_remote_estimate mode */
 
     /*
      * Name of the relation while EXPLAINing ForeignScan. It is used for join

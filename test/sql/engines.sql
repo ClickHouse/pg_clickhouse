@@ -100,5 +100,17 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT sum(d) FROM t4;
 SELECT sum(d) FROM t4;
 
 DROP USER MAPPING FOR CURRENT_USER SERVER engines_loopback;
+
+-- A plain EXPLAIN connects to nothing, so it needs no user mapping
+EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE a > 1;
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT a, sum(b) FROM t1 GROUP BY a ORDER BY a LIMIT 2;
+EXPLAIN (VERBOSE, COSTS OFF) DELETE FROM t1 WHERE a = 1;
+
+-- Running the query still needs one, Postgres 17 changed the message
+\set VERBOSITY sqlstate
+SELECT * FROM t1;
+\set VERBOSITY default
+
 CALL clickhouse_perform('engines_admin', 'DROP DATABASE engines_test');
 DROP SERVER engines_loopback CASCADE;

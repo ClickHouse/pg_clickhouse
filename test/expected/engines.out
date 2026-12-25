@@ -288,6 +288,38 @@ SELECT sum(d) FROM t4;
 (1 row)
 
 DROP USER MAPPING FOR CURRENT_USER SERVER engines_loopback;
+-- A plain EXPLAIN connects to nothing, so it needs no user mapping
+EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE a > 1;
+                           QUERY PLAN                           
+----------------------------------------------------------------
+ Foreign Scan on engines_test.t1
+   Output: a, b
+   Remote SQL: SELECT a, b FROM engines_test.t1 WHERE ((a > 1))
+(3 rows)
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT a, sum(b) FROM t1 GROUP BY a ORDER BY a LIMIT 2;
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
+ Foreign Scan
+   Output: a, (sum(b))
+   Relations: Aggregate on (t1)
+   Remote SQL: SELECT a, sum(b) FROM engines_test.t1 GROUP BY a ORDER BY a ASC NULLS LAST LIMIT 2
+(4 rows)
+
+EXPLAIN (VERBOSE, COSTS OFF) DELETE FROM t1 WHERE a = 1;
+                           QUERY PLAN                            
+-----------------------------------------------------------------
+ Delete on engines_test.t1
+   ->  Foreign Delete on engines_test.t1
+         Remote SQL: DELETE FROM engines_test.t1 WHERE ((a = 1))
+(3 rows)
+
+-- Running the query still needs one, Postgres 17 changed the message
+\set VERBOSITY sqlstate
+SELECT * FROM t1;
+ERROR:  42704
+\set VERBOSITY default
 CALL clickhouse_perform('engines_admin', 'DROP DATABASE engines_test');
 DROP SERVER engines_loopback CASCADE;
 NOTICE:  drop cascades to 7 other objects

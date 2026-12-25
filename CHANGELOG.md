@@ -179,6 +179,8 @@ All notable changes to this project will be documented in this file. It uses the
 *   `UPDATE` and `DELETE` with a condition that is always false, such as
     `WHERE false` or `WHERE id = NULL`, now change no rows instead of raising an
     error ([#637]).
+*   Fixed `EXPLAIN` without `ANALYZE` failing with `user mapping not found` when
+    the server has no user mapping ([#638]).
 
 ### 🚀 Distribution
 
@@ -273,6 +275,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#637 Allow UPDATE and DELETE with an always-false condition"
   [#643]: https://github.com/ClickHouse/pg_clickhouse/pull/643
     "ClickHouse/pg_clickhouse#643 Use if(count() = 0, NULL, sum(x)) for ungrouped aggregates"
+  [#638]: https://github.com/ClickHouse/pg_clickhouse/pull/638
+    "ClickHouse/pg_clickhouse#638 Don't require a user mapping for EXPLAIN"
 
 ## [v0.11.1] — 2026-11-09
 
