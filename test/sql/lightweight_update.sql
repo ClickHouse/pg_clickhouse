@@ -120,6 +120,23 @@ UPDATE events_expr_default SET id = 99 WHERE id = 2;
 UPDATE events_expr SET qty = qty + 1 WHERE id = 1;
 SELECT id, ts, qty FROM events_expr WHERE id = 1;
 
+-- A condition that is always false changes no rows
+UPDATE items SET qty = 0 WHERE false;
+UPDATE items SET qty = 0 WHERE id = NULL;
+UPDATE items SET qty = 0 WHERE false RETURNING id;
+SET plan_cache_mode = force_custom_plan;
+PREPARE none(int) AS UPDATE items SET qty = 0 WHERE id = $1;
+EXECUTE none(NULL);
+DEALLOCATE none;
+RESET plan_cache_mode;
+
+-- A one-time filter decides whether the statement is sent
+UPDATE items SET qty = 0 WHERE id = 5 AND now() < '2020-01-01';
+SELECT id, qty FROM items ORDER BY id;
+UPDATE items SET qty = 0 WHERE id = 5 AND now() > '2020-01-01';
+SELECT id, qty FROM items ORDER BY id;
+UPDATE items SET qty = 50 WHERE id = 5;
+
 -- Reject statements that cannot run entirely in ClickHouse
 UPDATE items SET qty = 0 WHERE id = 1 RETURNING id;
 CREATE FUNCTION local_double(int) RETURNS int LANGUAGE plpgsql AS 'BEGIN RETURN $1 * 2; END';

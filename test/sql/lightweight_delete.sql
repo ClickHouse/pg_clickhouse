@@ -82,6 +82,22 @@ EXPLAIN (VERBOSE, COSTS OFF) DELETE FROM events WHERE id IN (2, 4);
 DELETE FROM events WHERE id IN (2, 4);
 SELECT id, ts FROM events ORDER BY id;
 
+-- A condition that is always false changes no rows
+DELETE FROM items WHERE false;
+DELETE FROM items WHERE id = NULL;
+DELETE FROM items WHERE false RETURNING id;
+SET plan_cache_mode = force_custom_plan;
+PREPARE none(int) AS DELETE FROM items WHERE id = $1;
+EXECUTE none(NULL);
+DEALLOCATE none;
+RESET plan_cache_mode;
+
+-- A one-time filter decides whether the statement is sent
+DELETE FROM items WHERE id = 11 AND now() < '2020-01-01';
+SELECT id, qty FROM items ORDER BY id;
+DELETE FROM items WHERE id = 11 AND now() > '2020-01-01';
+SELECT id, qty FROM items ORDER BY id;
+
 -- Reject statements that cannot run entirely in ClickHouse
 DELETE FROM items WHERE id = 7 RETURNING id;
 CREATE FUNCTION local_even(int) RETURNS bool LANGUAGE plpgsql AS 'BEGIN RETURN $1 % 2 = 0; END';
