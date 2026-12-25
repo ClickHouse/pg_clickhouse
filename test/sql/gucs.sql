@@ -1,8 +1,13 @@
 \unset ECHO
 SET client_min_messages = notice;
 
+-- An invalid value set before the library loads only warns.
+SET pg_clickhouse.session_settings = 'final';
+
 -- Load pg_clickhouse;
 LOAD 'pg_clickhouse';
+LOAD 'pg_clickhouse';
+SHOW pg_clickhouse.session_settings;
 
 -- Test parsing.
 DO $do$

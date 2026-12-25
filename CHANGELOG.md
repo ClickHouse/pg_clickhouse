@@ -161,6 +161,9 @@ All notable changes to this project will be documented in this file. It uses the
     interval constant that has months or a fraction of a second ([#571]).
 *   Fixed the `http` driver cutting each setting off at about 500 bytes, which
     could silently change the results of a query ([#520]).
+*   Fixed an invalid `pg_clickhouse.session_settings` value set before the
+    library loaded, such as with `ALTER ROLE ... SET`, breaking the session.
+    Postgres now warns and uses the default ([#529]).
 
 ### 🚀 Distribution
 
@@ -245,6 +248,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#571 date + n * interval '1 day' adds 86400 days per n"
   [#520]: https://github.com/ClickHouse/pg_clickhouse/issues/520
     "ClickHouse/pg_clickhouse#520 The http driver cuts every setting at about 500 bytes"
+  [#529]: https://github.com/ClickHouse/pg_clickhouse/issues/529
+    "ClickHouse/pg_clickhouse#529 An invalid session_settings set before the library is loaded breaks the session"
 
 ## [v0.11.1] — 2026-11-09
 

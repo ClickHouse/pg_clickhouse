@@ -1,4 +1,10 @@
 \unset ECHO
+WARNING:  pg_clickhouse: missing value for parameter "final" in options string
+ pg_clickhouse.session_settings 
+--------------------------------
+ 
+(1 row)
+
 NOTICE:  OK ``
 NOTICE:  OK `join_use_nulls 1`
 NOTICE:  OK `join_use_nulls 1, xyz true`
