@@ -315,6 +315,13 @@ INSERT INTO vec_settings_bin VALUES (101, 1), (102, 2);
 INSERT INTO vec_settings_http VALUES (201, 1), (202, 2);
 SELECT * FROM vec_settings_ins_bin WHERE id >= 101 ORDER BY id;
 
+-- The http driver sends a long setting in full.
+SELECT set_config('pg_clickhouse.session_settings',
+    'log_comment ''' || repeat('x', 600) || '''', false) IS NOT NULL AS long_setting;
+SELECT length(value) FROM clickhouse_query('vec_settings_http_svr',
+    'SELECT getSetting(''log_comment'')') AS (value text);
+RESET pg_clickhouse.session_settings;
+
 CALL clickhouse_perform('vec_settings_admin', 'DROP DATABASE vec_settings_test');
 DROP FUNCTION vec_settings_seen(text, text), vec_settings_scan(int),
     vec_settings_insert(), vec_settings_join(int);

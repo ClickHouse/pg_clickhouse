@@ -334,6 +334,15 @@ write_callback(void* contents, size_t size, size_t nmemb, void* userp) {
     return realsize;
 }
 
+/* Append name=value to the URL query string, however long the value is. */
+static void
+append_query_param(CURLU* cu, const char* name, const char* value) {
+    char* param = psprintf("%s=%s", name, value);
+
+    curl_url_set(cu, CURLUPART_QUERY, param, CURLU_APPENDQUERY | CURLU_URLENCODE);
+    pfree(param);
+}
+
 /* ----------------------------------------------------------------
  * setup_curl: configure the CURL easy handle for this query.
  * ----------------------------------------------------------------
@@ -342,36 +351,22 @@ static void
 setup_curl(HttpStream* stream, const ch_http_request* req) {
     const ch_query* query = req->query;
     CURLU* cu             = curl_url();
-    char temp_buf[512];
 
     /* Build URL with query_id and settings */
     curl_url_set(cu, CURLUPART_URL, stream->conn->base_url, 0);
 
-    snprintf(temp_buf, sizeof(temp_buf), "query_id=%s", stream->query_id);
-    curl_url_set(cu, CURLUPART_QUERY, temp_buf, CURLU_APPENDQUERY | CURLU_URLENCODE);
+    append_query_param(cu, "query_id", stream->query_id);
 
     kv_iter iter = new_kv_iter(query->settings);
     while (kv_iter_next(&iter)) {
         if (is_overridden(req, iter.name)) {
             continue;
         }
-        snprintf(temp_buf, sizeof(temp_buf), "%s=%s", iter.name, iter.value);
-        curl_url_set(
-            cu, CURLUPART_QUERY, temp_buf, CURLU_APPENDQUERY | CURLU_URLENCODE
-        );
+        append_query_param(cu, iter.name, iter.value);
     }
 
     for (int i = 0; i < req->num_overrides; i++) {
-        snprintf(
-            temp_buf,
-            sizeof(temp_buf),
-            "%s=%s",
-            req->overrides[i].name,
-            req->overrides[i].value
-        );
-        curl_url_set(
-            cu, CURLUPART_QUERY, temp_buf, CURLU_APPENDQUERY | CURLU_URLENCODE
-        );
+        append_query_param(cu, req->overrides[i].name, req->overrides[i].value);
     }
 
     curl_url_get(cu, CURLUPART_URL, &stream->url, 0);
@@ -403,10 +398,9 @@ setup_curl(HttpStream* stream, const ch_http_request* req) {
     }
 
     if (stream->conn->dbname) {
-        snprintf(
-            temp_buf, sizeof(temp_buf), "%s: %s", DATABASE_HEADER, stream->conn->dbname
-        );
-        stream->headers = curl_slist_append(NULL, temp_buf);
+        char* header    = psprintf("%s: %s", DATABASE_HEADER, stream->conn->dbname);
+        stream->headers = curl_slist_append(NULL, header);
+        pfree(header);
         curl_easy_setopt(stream->curl, CURLOPT_HTTPHEADER, stream->headers);
     }
 
@@ -427,6 +421,8 @@ setup_curl(HttpStream* stream, const ch_http_request* req) {
         curl_mime_data(part, query->sql, CURL_ZERO_TERMINATED);
 
         for (int i = 0; i < query->num_params; i++) {
+            char temp_buf[24];
+
             part = curl_mime_addpart(stream->form);
             snprintf(temp_buf, sizeof(temp_buf), "param_p%d", i + 1);
             curl_mime_name(part, temp_buf);
