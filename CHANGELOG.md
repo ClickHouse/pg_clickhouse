@@ -164,6 +164,9 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed an invalid `pg_clickhouse.session_settings` value set before the
     library loaded, such as with `ALTER ROLE ... SET`, breaking the session.
     Postgres now warns and uses the default ([#529]).
+*   Fixed `pg_clickhouse.session_settings` and the `settings` options refusing
+    a space before a comma, or making the comma part of the next name, when
+    the value before it is not quoted ([#532]).
 
 ### 🚀 Distribution
 
@@ -250,6 +253,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#520 The http driver cuts every setting at about 500 bytes"
   [#529]: https://github.com/ClickHouse/pg_clickhouse/issues/529
     "ClickHouse/pg_clickhouse#529 An invalid session_settings set before the library is loaded breaks the session"
+  [#532]: https://github.com/ClickHouse/pg_clickhouse/issues/532
+    "ClickHouse/pg_clickhouse#532 A space before a comma in session_settings is refused or becomes part of the next name"
 
 ## [v0.11.1] — 2026-11-09
 

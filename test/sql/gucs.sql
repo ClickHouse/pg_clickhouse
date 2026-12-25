@@ -19,6 +19,7 @@ BEGIN
         '',
         'join_use_nulls 1',
         'join_use_nulls 1, xyz true',
+        'join_use_nulls 1 , xyz true',
         $$ additional_result_filter 'x != 2' $$,
         $$ additional_result_filter 'x != 2' ,join_use_nulls 1 $$,
         $$ xxx DEFAULT, yyy foo\,bar, zzz    'He said, \'Hello\'', aaa  hi\ there $$,
@@ -104,6 +105,14 @@ SET pg_clickhouse.session_settings TO 'join_use_nulls 1';
 
 SELECT name, value FROM bin_remote_settings WHERE name = 'join_use_nulls';
 SELECT name, value FROM http_remote_settings WHERE name = 'join_use_nulls';
+
+-- A space before a comma doesn't become part of the next name.
+SET pg_clickhouse.session_settings TO 'join_use_nulls 1 ,max_block_size 32768';
+
+SELECT name, value FROM bin_remote_settings
+ WHERE name IN ('join_use_nulls', 'max_block_size') ORDER BY name;
+SELECT name, value FROM http_remote_settings
+ WHERE name IN ('join_use_nulls', 'max_block_size') ORDER BY name;
 
 -- Customize all of the above settings.
 SET pg_clickhouse.session_settings TO $$

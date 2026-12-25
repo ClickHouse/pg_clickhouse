@@ -459,7 +459,9 @@ parse_options(const char* options_string, List** options) {
                         cp++;
                     }
 
-                    if (*cp != ',' && *cp != '\0') {
+                    if (*cp == ',') {
+                        cp++;
+                    } else if (*cp != '\0') {
                         return psprintf(
                             "pg_clickhouse: missing comma after \"%s\" value "
                             "in options string",
