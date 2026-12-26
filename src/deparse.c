@@ -5327,6 +5327,78 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
             return;
         }
 
+        case CF_CONCAT_WS: {
+            /*
+             * ClickHouse concat_ws() returns NULL when any value is NULL,
+             * but Postgres skips NULL values. ClickHouse 26.12 and later
+             * provide concatWithSeparatorIgnoreNulls(), which skips them.
+             *
+             * For earlier versions filter them out: prefix each value with
+             * the separator, turn a NULL result into '', then strip the
+             * leading separator.
+             *
+             *   substring(concat(ifNull(concat(sep, v1), ''), ...),
+             *             length(sep) + 1)
+             *
+             * foreign_expr_walker() only allows a non-NULL constant
+             * separator.
+             */
+            Expr* sep     = (Expr*)linitial(node->args);
+            List* values  = list_copy_tail(node->args, 1);
+            bool no_value = true;
+            bool ignore_nulls =
+                server_version_ge(context->root, context->scanrel, 26, 12);
+            ListCell* lc;
+
+            /* Expand VARIADIC ARRAY[...] into its elements. */
+            if (node->funcvariadic && IsA(llast(values), ArrayExpr)) {
+                ArrayExpr* arr = (ArrayExpr*)llast(values);
+
+                values = list_concat(
+                    list_truncate(values, list_length(values) - 1), arr->elements
+                );
+            }
+
+            if (ignore_nulls) {
+                appendStringInfoString(buf, "concatWithSeparatorIgnoreNulls(");
+                deparseExpr(sep, context);
+            } else {
+                appendStringInfoString(buf, "substring(concat(");
+            }
+            foreach (lc, values) {
+                Expr* value = (Expr*)lfirst(lc);
+
+                /* Postgres skips NULL constants, so leave them out. */
+                if (IsA(value, Const) && ((Const*)value)->constisnull) {
+                    continue;
+                }
+                if (ignore_nulls) {
+                    appendStringInfoString(buf, ", ");
+                    deparseExpr(value, context);
+                    continue;
+                }
+                if (!no_value) {
+                    appendStringInfoString(buf, ", ");
+                }
+                appendStringInfoString(buf, "ifNull(concat(");
+                deparseExpr(sep, context);
+                appendStringInfoString(buf, ", ");
+                deparseExpr(value, context);
+                appendStringInfoString(buf, "), '')");
+                no_value = false;
+            }
+            if (ignore_nulls) {
+                appendStringInfoChar(buf, ')');
+                return;
+            }
+            if (no_value) {
+                appendStringInfoString(buf, "''");
+            }
+            appendStringInfoString(buf, "), length(");
+            deparseExpr(sep, context);
+            appendStringInfoString(buf, ") + 1)");
+            return;
+        }
         case CF_ARRAY_FILL: {
             int32 length;
 

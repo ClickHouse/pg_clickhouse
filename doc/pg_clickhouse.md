@@ -1989,7 +1989,10 @@ evaluated locally in other multibyte encodings:
     only ASCII characters. Otherwise, PostgreSQL trims the string locally.
     *   `btrim(text, characters)`: [replaceRegexpAll]
     *   `ltrim(text, characters)` & `rtrim(text, characters)`: [replaceRegexpOne]
-*   `concat_ws`: [concatWithSeparator] when the separator is a non-null constant
+*   `concat_ws` when the separator is a non-null constant:
+    [concatWithSeparatorIgnoreNulls] on ClickHouse 26.12+, otherwise [concat]
+    of each value prefixed with the separator, with [ifNull] to skip `NULL`
+    values and [substring] to remove the leading separator
 *   `lower(text)` & `upper(text)`:
     *   [lower] & [upper] when the collation uses `C` or `POSIX` rules for
         case conversion
@@ -2795,8 +2798,12 @@ Copyright (c) 2025-2026, ClickHouse.
     "ClickHouse Docs: trimLeft"
   [trimRight]: https://clickhouse.com/docs/sql-reference/functions/string-functions#trimRight
     "ClickHouse Docs: trimRight"
-  [concatWithSeparator]: https://clickhouse.com/docs/sql-reference/functions/string-functions#concatwithseparator
-    "ClickHouse Docs: concatWithSeparator"
+  [concat]: https://clickhouse.com/docs/sql-reference/functions/string-functions#concat
+    "ClickHouse Docs: concat"
+  [concatWithSeparatorIgnoreNulls]: https://clickhouse.com/docs/sql-reference/functions/string-functions#concatWithSeparatorIgnoreNulls
+    "ClickHouse Docs: concatWithSeparatorIgnoreNulls"
+  [ifNull]: https://clickhouse.com/docs/sql-reference/functions/functions-for-nulls#ifnull
+    "ClickHouse Docs: ifNull"
   [lowerUTF8]: https://clickhouse.com/docs/sql-reference/functions/string-functions#lowerutf8
     "ClickHouse Docs: lowerUTF8"
   [upperUTF8]: https://clickhouse.com/docs/sql-reference/functions/string-functions#upperutf8

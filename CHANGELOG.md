@@ -161,12 +161,20 @@ All notable changes to this project will be documented in this file. It uses the
     interval constant that has months or a fraction of a second ([#571]).
 *   Fixed the `http` driver cutting each setting off at about 500 bytes, which
     could silently change the results of a query ([#520]).
+*   Fixed the pushdown of `concat_ws()`, which returned NULL when any value
+    was NULL instead of skipping NULL values as Postgres does. It now pushes
+    down as `concatWithSeparatorIgnoreNulls()` to ClickHouse 26.12 and later,
+    and as a `concat()` expression that filters out the NULLs to earlier
+    versions. A `VARIADIC ARRAY[...]` argument, which returned wrong results,
+    now also pushes down correctly ([#445]).
 
 ### 🚀 Distribution
 
 *   Updated the Postgres 19 OCI image to 19.0.
 
   [v0.11.2]: https://github.com/ClickHouse/pg_clickhouse/compare/v0.11.1...v0.11.2
+  [#445]: https://github.com/ClickHouse/pg_clickhouse/pull/445
+    "ClickHouse/pg_clickhouse#445 Skip NULL values in pushed-down concat_ws()"
   [DataLakeCatalog]: https://clickhouse.com/docs/engines/database-engines/datalakecatalog
     "ClickHouse Docs: DataLakeCatalog"
   [#408]: https://github.com/ClickHouse/pg_clickhouse/pull/408
