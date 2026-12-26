@@ -14,16 +14,18 @@ NOTICE:  ERR 42601 - pg_clickhouse: missing comma after "join_use_nulls" value i
  final              | 1
  group_by_use_nulls | 1
  join_use_nulls     | 1
+ send_timeout       | 86400
  transform_null_in  | 0
-(4 rows)
+(5 rows)
 
         name        | value 
 --------------------+-------
  final              | 1
  group_by_use_nulls | 1
  join_use_nulls     | 1
+ send_timeout       | 86400
  transform_null_in  | 0
-(4 rows)
+(5 rows)
 
       name      | value 
 ----------------+-------

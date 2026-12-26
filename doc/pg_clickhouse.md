@@ -142,23 +142,42 @@ The supported options are:
     "none", "lz4", or "zstd". Defaults to "lz4". Ignored by the "http" driver.
 *   `dbname`: The ClickHouse database to use upon connecting. Defaults to
     "default".
-*   `host`: The host name of the ClickHouse server. Defaults to "localhost";
+*   `host`: The host name of the ClickHouse server. Defaults to "localhost".
+    An IPv6 address may be written with or without brackets, as in `[::1]` or
+    `::1`. Applies to both drivers and to `tls_server_name`.
 *   `min_tls_version`: Minimum TLS protocol version to negotiate on connections
     that use TLS. One of `TLSv1`, `TLSv1.1`, `TLSv1.2`, or `TLSv1.3`. Defaults
     to the TLS library's own minimum. Applies to both drivers.
 *   `port`: The port to connect to on the ClickHouse server. Defaults as
     follows:
-    *   9440 if `driver` is "binary" and `host` is a ClickHouse Cloud host
-    *   9004 if `driver` is "binary" and `host` is not a ClickHouse Cloud host
-    *   8443 if `driver` is "http" and `host` is a ClickHouse Cloud host
-    *   8123 if `driver` is "http" and `host` is not a ClickHouse Cloud host
+    *   9440 if `driver` is "binary" and `host` is a ClickHouse Cloud host or
+        `tls_server_name` is set
+    *   9000 if `driver` is "binary" otherwise
+    *   8443 if `driver` is "http" and `host` is a ClickHouse Cloud host or
+        `tls_server_name` is set
+    *   8123 if `driver` is "http" otherwise
 *   `secure`: Controls TLS for the connection. One of:
-    *   `auto` (default): use TLS when `host` is a ClickHouse Cloud host or
-        `port` is a secure port; plaintext otherwise.
+    *   `auto` (default): use TLS when `tls_server_name` is set, `host` is a
+        ClickHouse Cloud host, or `port` is a secure port; plaintext
+        otherwise.
     *   `on` (or `true`/`yes`/`1`): always use TLS. Defaults `port` to 8443
         ("http") or 9440 ("binary").
     *   `off` (or `false`/`no`/`0`): never use TLS. Defaults `port` to 8123
         ("http") or 9000 ("binary").
+*   `tls_server_name`: The name to send as TLS Server Name Indication (SNI)
+    and to match against the server certificate on connections that use TLS.
+    Use it when `host` is an IP address or a DNS name that differs from the
+    name on the certificate, such as a private endpoint for a ClickHouse Cloud
+    service. Defaults to the same value as `host`; an empty value is the same
+    as not setting it. Setting it turns TLS on unless `secure` is `off`, in
+    which case it is ignored. Applies to both drivers. For the "http" driver
+    the name is also sent as the HTTP `Host` header. Example:
+
+    ```sql
+    CREATE SERVER cloud_srv FOREIGN DATA WRAPPER clickhouse_fdw
+           OPTIONS(driver 'binary', host '10.0.0.5',
+                   tls_server_name 'abc123.us-east-1.aws.clickhouse.cloud');
+    ```
 *   `encoding_check`: Defines how to to handle invalid characters under the
     [database encoding] when converting ClickHouse String and JSON values. One
     of:
@@ -630,7 +649,7 @@ try=# EXPLAIN (VERBOSE)
         GROUP BY resource;
                                      QUERY PLAN
 ------------------------------------------------------------------------------------
- Foreign Scan  (cost=1.00..5.10 rows=1000 width=64)
+ Foreign Scan  (cost=1.20..5.20 rows=200 width=64)
    Output: resource, (avg(duration))
    Relations: Aggregate on (logs)
    Remote SQL: SELECT resource, avg(duration) FROM "default".logs GROUP BY resource
@@ -680,7 +699,7 @@ try=# EXPLAIN (ANALYZE, VERBOSE)
         GROUP BY name;
                                                                                   QUERY PLAN
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Foreign Scan  (cost=1.00..5.10 rows=1000 width=72) (actual time=3.201..3.221 rows=8.00 loops=1)
+ Foreign Scan  (cost=1.90..5.90 rows=200 width=72) (actual time=3.201..3.221 rows=8.00 loops=1)
    Output: nodes.name, (count(*)), (round(avg(logs.duration), 0))
    Relations: Aggregate on ((logs) LEFT JOIN (nodes))
    Remote SQL: SELECT r2.name, count(*), round(avg(r1.duration), 0) FROM  "default".logs r1 ALL LEFT JOIN "default".nodes r2 ON (((r1.node_id = r2.node_id))) GROUP BY r2.name
@@ -705,16 +724,16 @@ try=# EXPLAIN (ANALYZE, VERBOSE)
         GROUP BY name;
                                                              QUERY PLAN
 -------------------------------------------------------------------------------------------------------------------------------------
- HashAggregate  (cost=147.65..150.65 rows=200 width=72) (actual time=6.215..6.235 rows=8.00 loops=1)
+ HashAggregate  (cost=148.75..151.75 rows=200 width=72) (actual time=6.215..6.235 rows=8.00 loops=1)
    Output: local_nodes.name, count(*), round(avg(logs.duration), 0)
    Group Key: local_nodes.name
    Batches: 1  Memory Usage: 32kB
    Buffers: shared hit=1
-   ->  Hash Left Join  (cost=31.02..129.28 rows=2450 width=36) (actual time=2.202..5.125 rows=1000.00 loops=1)
+   ->  Hash Left Join  (cost=22.03..130.38 rows=2450 width=36) (actual time=2.202..5.125 rows=1000.00 loops=1)
          Output: local_nodes.name, logs.duration
          Hash Cond: (logs.node_id = local_nodes.node_id)
          Buffers: shared hit=1
-         ->  Foreign Scan on public.logs  (cost=10.00..20.00 rows=1000 width=12) (actual time=2.089..3.779 rows=1000.00 loops=1)
+         ->  Foreign Scan on public.logs  (cost=1.00..21.10 rows=1000 width=12) (actual time=2.089..3.779 rows=1000.00 loops=1)
                Output: logs.req_id, logs.start_at, logs.duration, logs.resource, logs.method, logs.node_id, logs.response
                Remote SQL: SELECT duration, node_id FROM "default".logs
                FDW Time: 1.447 ms
@@ -749,12 +768,12 @@ try=# EXPLAIN (ANALYZE, VERBOSE)
         ORDER BY name;
                                                           QUERY PLAN
 -------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=65.68..66.91 rows=490 width=72) (actual time=4.480..4.484 rows=8.00 loops=1)
+ Sort  (cost=47.80..49.03 rows=490 width=72) (actual time=4.480..4.484 rows=8.00 loops=1)
    Output: local_nodes.name, remote.count, remote.round
    Sort Key: local_nodes.name
    Sort Method: quicksort  Memory: 25kB
    Buffers: shared hit=4
-   ->  Hash Join  (cost=27.60..43.79 rows=490 width=72) (actual time=4.406..4.422 rows=8.00 loops=1)
+   ->  Hash Join  (cost=9.70..25.91 rows=490 width=72) (actual time=4.406..4.422 rows=8.00 loops=1)
          Output: local_nodes.name, remote.count, remote.round
          Inner Unique: true
          Hash Cond: (local_nodes.node_id = remote.node_id)
@@ -762,12 +781,12 @@ try=# EXPLAIN (ANALYZE, VERBOSE)
          ->  Seq Scan on public.local_nodes  (cost=0.00..14.90 rows=490 width=40) (actual time=0.010..0.016 rows=8.00 loops=1)
                Output: local_nodes.node_id, local_nodes.name, local_nodes.region, local_nodes.arch, local_nodes.os
                Buffers: shared hit=1
-         ->  Hash  (cost=15.10..15.10 rows=1000 width=48) (actual time=4.379..4.381 rows=8.00 loops=1)
+         ->  Hash  (cost=7.20..7.20 rows=200 width=48) (actual time=4.379..4.381 rows=8.00 loops=1)
                Output: remote.count, remote.round, remote.node_id
                Buckets: 1024  Batches: 1  Memory Usage: 9kB
-               ->  Subquery Scan on remote  (cost=1.00..15.10 rows=1000 width=48) (actual time=4.337..4.360 rows=8.00 loops=1)
+               ->  Subquery Scan on remote  (cost=1.20..7.20 rows=200 width=48) (actual time=4.337..4.360 rows=8.00 loops=1)
                      Output: remote.count, remote.round, remote.node_id
-                     ->  Foreign Scan  (cost=1.00..5.10 rows=1000 width=48) (actual time=4.330..4.349 rows=8.00 loops=1)
+                     ->  Foreign Scan  (cost=1.20..5.20 rows=200 width=48) (actual time=4.330..4.349 rows=8.00 loops=1)
                            Output: logs.node_id, (count(*)), (round(avg(logs.duration), 0))
                            Relations: Aggregate on (logs)
                            Remote SQL: SELECT node_id, count(*), round(avg(duration), 0) FROM "default".logs GROUP BY node_id
@@ -905,7 +924,7 @@ pg_clickhouse pushes down the aggregations, as usual, as seen in the
 try=# EXPLAIN (VERBOSE) EXECUTE avg_durations_between_dates('2025-12-09', '2025-12-13');
                                                                                                             QUERY PLAN
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Foreign Scan  (cost=1.00..5.10 rows=1000 width=36)
+ Foreign Scan  (cost=1.10..1.20 rows=5 width=36)
    Output: (date(start_at)), (round(avg(duration), 0))
    Relations: Aggregate on (logs)
    Remote SQL: SELECT date(start_at), round(avg(duration), 0) FROM "default".logs WHERE ((date(start_at) >= '2025-12-09')) AND ((date(start_at) <= '2025-12-13')) GROUP BY (date(start_at)) ORDER BY date(start_at) ASC NULLS LAST
@@ -920,7 +939,7 @@ This holds for the first five requests, as described in the PostgreSQL
 ```pgsql
                                                                                                          QUERY PLAN
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Foreign Scan  (cost=1.00..5.10 rows=1000 width=36)
+ Foreign Scan  (cost=1.10..1.20 rows=5 width=36)
    Output: (date(start_at)), (round(avg(duration), 0))
    Relations: Aggregate on (logs)
    Remote SQL: SELECT date(start_at), round(avg(duration), 0) FROM "default".logs WHERE ((date(start_at) >= {p1:Date})) AND ((date(start_at) <= {p2:Date})) GROUP BY (date(start_at)) ORDER BY date(start_at) ASC NULLS LAST
@@ -1051,17 +1070,33 @@ settings] to be set on subsequent queries. Example:
 SET pg_clickhouse.session_settings = 'join_use_nulls 1, final 1';
 ```
 
-The default is an empty string. pg_clickhouse always sends these built-in
-settings, which this parameter overrides by key:
+The default is an empty string. pg_clickhouse sends these built-in settings
+with every query except an `INSERT` into a foreign table; this parameter
+overrides them by key:
 
 ```
-join_use_nulls 1, group_by_use_nulls 1, final 1, transform_null_in 0
+join_use_nulls 1, group_by_use_nulls 1, final 1, transform_null_in 0, send_timeout 86400
 ```
 
 Correct results depend on `join_use_nulls` for outer joins,
 `group_by_use_nulls` for [grouping sets](#grouping-sets), and
 `transform_null_in` for the `IN` family (see
 [IN and NULL Semantics](#in-and-null-semantics)).
+
+`send_timeout` is how long, in seconds, ClickHouse waits for pg_clickhouse to
+read more of a result before it fails the query. PostgreSQL reads the rows of
+a foreign scan only as its plan needs them, so it can leave a result unread
+for a long time, e.g., while it builds a hash table from the other side of a
+join or while a cursor stays open. With the ClickHouse default of 5 minutes
+such a query fails with `unexpected eof`. But the lifetime of a statement is
+PostgreSQL's to decide (via `statement_timeout`), not ClickHouse's.
+
+This setting works for the binary driver with ClickHouse 23.10 and later;
+earlier versions use `receive_timeout` for this purpose. For the http driver
+the limit is `http_send_timeout` (30 seconds by default), which ClickHouse
+reads only from its own configuration. When queries fail with `transfer closed
+with outstanding read data remaining`, increase it in the profile of the
+ClickHouse user or use the binary driver.
 
 The syntax is a comma-delimited list of key/value pairs separated by one or
 more spaces. Keys must correspond to [ClickHouse settings]. Escape spaces,
@@ -1119,7 +1154,7 @@ simply use one of the objects in the extension to ensure it loads.
 Foreign table queries and inserts combine settings by key. Later entries
 override earlier entries:
 
-1.  Built-in settings, shown above
+1.  Built-in settings, shown above (not sent with inserts)
 2.  Foreign server `settings`
 3.  Foreign table `settings`
 4.  `pg_clickhouse.session_settings`
@@ -1133,6 +1168,10 @@ SET pg_clickhouse.session_settings = 'final 1';
 ```
 
 Queries on this table now use `final 1` along with its other settings.
+
+Inserts omit the built-in settings because ClickHouse also applies the settings
+of an `INSERT` to the materialized views of the table. Settings from the other
+sources do apply to those views.
 
 [`clickhouse_query()`](#clickhouse_query) and
 [`clickhouse_perform()`](#clickhouse_perform) use only built-in settings and
@@ -1243,6 +1282,7 @@ conversion rules.
 | Decimal64(S)                 | numeric(18,S)               | xid8, oid8                                |                                                      |
 | Decimal128(S)                | numeric(38,S)               | xid8, oid8                                |                                                      |
 | Decimal256(S)                | numeric(76,S)               | xid8, oid8                                |                                                      |
+| Decimal512(S)                | numeric(153,S)              | xid8, oid8                                |                                                      |
 | Enum8                        | text                        | bytea; input-compatible types             | Decodes label; PG enums with matching labels qualify |
 | Enum16                       | text                        | bytea; input-compatible types             | Decodes label; PG enums with matching labels qualify |
 | FixedString(N)               | text                        | bytea; input-compatible types             | Only bytea keeps trailing NULs                       |
@@ -1256,6 +1296,7 @@ conversion rules.
 | Int64                        | bigint                      |                                           |                                                      |
 | Int128                       | numeric(39,0)               | xid8, oid8                                |                                                      |
 | Int256                       | numeric(77,0)               | xid8, oid8                                |                                                      |
+| Int512                       | numeric(154,0)              | xid8, oid8                                |                                                      |
 | IntervalDay                  | interval                    | smallint, integer, bigint                 | Integers receive unit counts                         |
 | IntervalHour                 | interval                    | smallint, integer, bigint                 | Integers receive unit counts                         |
 | IntervalMicrosecond          | interval                    | smallint, integer, bigint                 | Integers receive unit counts                         |
@@ -1272,12 +1313,13 @@ conversion rules.
 | LowCardinality(T)            | T                           |                                           |                                                      |
 | Map(K,V)                     | text[][]                    | composite[], T[][], text                  | One row of text items per pair                       |
 | MultiLineString              | path[]                      |                                           |                                                      |
+| MultiPoint                   | point[]                     |                                           |                                                      |
 | MultiPolygon                 | polygon[][]                 |                                           |                                                      |
 | Nested(...)                  | text[][]                    | composite[], T[][], text                  | One row of text items per nested row                 |
 | Nullable(T)                  | T                           |                                           | Column imports without NOT NULL                      |
 | Point                        | point                       |                                           |                                                      |
 | Polygon                      | polygon[]                   |                                           |                                                      |
-| QBit(T,N)                    | T[]                         |                                           | Transposes N elements to and from bit planes         |
+| QBit(T,N[,S])                | T[]                         |                                           | Stores each group of S elements as bit planes        |
 | Ring                         | polygon                     | lseg                                      | lseg requires two points                             |
 | SimpleAggregateFunction(f,T) | T                           |                                           | Stores values as T                                   |
 | String                       | text                        | bytea; input-compatible types             | bytea keeps raw bytes                                |
@@ -1290,6 +1332,7 @@ conversion rules.
 | UInt64                       | numeric(20,0)               | xid8, oid8                                |                                                      |
 | UInt128                      | numeric(39,0)               | xid8, oid8                                |                                                      |
 | UInt256                      | numeric(78,0)               | xid8, oid8                                |                                                      |
+| UInt512                      | numeric(155,0)              | xid8, oid8                                |                                                      |
 | UUID                         | uuid                        |                                           |                                                      |
 <!-- TYPE-TABLE-END -->
 
@@ -1791,7 +1834,7 @@ current user's user mapping:
 
 Reads the version from the native-protocol connection handshake, or over HTTP
 from a single `SELECT version()` query, and caches it for the life of the
-connection.
+connection. The calling role needs the `USAGE` privilege on the server.
 
 #### `clickhouse_query`
 
@@ -1816,10 +1859,12 @@ such as DDL, have nothing to declare; run them with
 [`clickhouse_perform`](#clickhouse_perform) instead.
 
 No role has `EXECUTE` access by default; `GRANT` to a role to allow it to use
-the function.
+the function. The role also needs the `USAGE` privilege on each server it
+names:
 
 ```sql
 GRANT EXECUTE ON FUNCTION clickhouse_query(text, text) TO ch_admin;
+GRANT USAGE ON FOREIGN SERVER server TO ch_admin;
 ```
 
 #### `clickhouse_perform`
@@ -1839,17 +1884,21 @@ resolves the server the same way `clickhouse_query` does, reusing its
 
 As a procedure it must be invoked with [CALL], not `SELECT`, and it returns no
 rows. No role has `EXECUTE` access by default; `GRANT` to a role to allow it
-to use the procedure.
+to use the procedure. The role also needs the `USAGE` privilege on each server
+it names:
 
 ```sql
 GRANT EXECUTE ON PROCEDURE clickhouse_perform(text, text) TO ch_admin;
+GRANT USAGE ON FOREIGN SERVER server TO ch_admin;
 ```
 
 ### Pushdown Functions
 
 `pg_clickhouse` pushes down a subset of the PostgreSQL builtin functions used
 in conditionals (`HAVING` and `WHERE` clauses). That subset maps to ClickHouse
-equivalents as follows:
+equivalents as follows, with functions named `*UTF8` replaced by their byte
+counterparts in single-byte database encodings such as `SQL_ASCII` and
+evaluated locally in other multibyte encodings:
 
 *   `abs`: [abs]
 *   `factorial`: [factorial]
@@ -1902,6 +1951,16 @@ equivalents as follows:
     When converting `timestamp` to `timestamptz`, local times skipped or
     repeated during daylight saving changes produce different results:
     ClickHouse chooses an earlier time than PostgreSQL.
+
+    pg_clickhouse sends conversions to ClickHouse only when the time zone is
+    constant. It uses PostgreSQL's fixed offsets for values such as `UTC+3`,
+    `-05:00`, and `PST`. For example, PostgreSQL reads `UTC+3` as three hours
+    west of UTC, so pg_clickhouse sends `Fixed/UTC-03:00:00` to ClickHouse.
+
+    ClickHouse accepts fixed offsets from −14 to +14 hours in 15-minute
+    steps. PostgreSQL handles all other fixed offsets locally, along with
+    POSIX daylight saving rules and abbreviations such as `MSK` whose offset
+    depends on the date.
 *   `array_position`: [indexOf] with [nullIf] to convert `0` to `NULL` and
     [arraySlice] when there's a third argument for the search starting index;
     note that `nan` currently [does not match]
@@ -1912,24 +1971,33 @@ equivalents as follows:
 *   `cardinality`: [arrayFlattenedLength] on ClickHouse 26.9+, otherwise
     [length], which counts only the outer array
 *   `array_length(array, 1)`: `nullIf(length(array), 0)`
-*   `array_to_string`: [arrayStringConcat]
-*   `string_to_array`: [splitByString]
-*   `split_part`: [splitByString] + array subscript
+*   `array_to_string`: [arrayStringConcat] when the separator is a non-null constant
+*   `string_to_array`: [splitByString] when the separator is a non-null constant
+*   `split_part`: [splitByString] + array subscript when the separator is a
+    non-null constant
 *   `trim_array`: [arrayResize]
 *   `array_fill`: [arrayWithConstant]
 *   `array_reverse`: [arrayReverse]
 *   `array_shuffle`: [arrayShuffle]
 *   `array_sample`: [arrayRandomSample]
 *   `array_sort`: [arraySort] / [arrayReverseSort]
-*   `btrim`: [trimBoth]
-*   `ltrim`: [trimLeft]
-*   `rtrim`: [trimRight]
-*   `concat_ws`: [concatWithSeparatorIgnoreNulls] on ClickHouse 26.12+ when
-    the separator is a constant, otherwise [concat] of each value prefixed
-    with the separator, with [ifNull] to skip `NULL` values and [substring]
-    to remove the leading separator.
-*   `lower(text)`: [lowerUTF8]
-*   `upper(text)`: [upperUTF8]
+*   `btrim(text)`: [trimBoth]
+*   `ltrim(text)`: [trimLeft]
+*   `rtrim(text)`: [trimRight]
+*   `btrim`, `ltrim`, and `rtrim` with a second argument require a nonempty
+    constant for pushdown. In non-UTF-8 databases, that constant must contain
+    only ASCII characters. Otherwise, PostgreSQL trims the string locally.
+    *   `btrim(text, characters)`: [replaceRegexpAll]
+    *   `ltrim(text, characters)` & `rtrim(text, characters)`: [replaceRegexpOne]
+*   `concat_ws` when the separator is a non-null constant:
+    [concatWithSeparatorIgnoreNulls] on ClickHouse 26.12+, otherwise [concat]
+    of each value prefixed with the separator, with [ifNull] to skip `NULL`
+    values and [substring] to remove the leading separator
+*   `lower(text)` & `upper(text)`:
+    *   [lower] & [upper] when the collation uses `C` or `POSIX` rules for
+        case conversion
+    *   [lowerUTF8] & [upperUTF8] for other collations in UTF-8 databases
+    *   Otherwise, PostgreSQL runs both functions locally
 *   `substring(text, ...)` & `substr(text, ...)`: [substringUTF8]
 *   `substring(bytea, ...)` & `substr(bytea, ...)`: [substring]
 *   `length(text)`, `char_length(text)` & `character_length(text)`:
@@ -2232,7 +2300,7 @@ These PostgreSQL aggregate functions pushdown to ClickHouse.
 *   [max]
 *   [stddev_pop]
 *   [stddev_samp / stddev]
-*   [string_agg]
+*   [string_agg] when the separator is a non-null constant
 *   [sum]
 *   [var_op]
 *   [var_samp /variance]
@@ -2740,6 +2808,8 @@ Copyright (c) 2025-2026, ClickHouse.
     "ClickHouse Docs: lowerUTF8"
   [upperUTF8]: https://clickhouse.com/docs/sql-reference/functions/string-functions#upperutf8
     "ClickHouse Docs: upperUTF8"
+  [upper]: https://clickhouse.com/docs/sql-reference/functions/string-functions#upper
+    "ClickHouse Docs: upper"
   [substringUTF8]: https://clickhouse.com/docs/sql-reference/functions/string-functions#substringutf8
     "ClickHouse Docs: substringUTF8"
   [substring]: https://clickhouse.com/docs/sql-reference/functions/string-functions#substring

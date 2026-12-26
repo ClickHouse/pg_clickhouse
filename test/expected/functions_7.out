@@ -115,7 +115,7 @@ EXPLAIN (VERBOSE, COSTS OFF)
                                                                          QUERY PLAN                                                                          
 -------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
-   Output: COALESCE((a)::text, (b)::text, (c)::text), a, b, c
+   Output: (COALESCE((a)::text, (b)::text, (c)::text)), a, b, c
    Relations: Aggregate on (t1)
    Remote SQL: SELECT COALESCE(CAST(a AS Nullable(String)), CAST(b AS Nullable(String)), CAST(c AS String)), a, b, c FROM functions_test.t1 GROUP BY a, b, c
 (4 rows)
@@ -922,17 +922,49 @@ SELECT ltrim(val) AS a, btrim(val) AS b, rtrim(val) AS c FROM t4 GROUP BY a,b,c 
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT ltrim(val, 'av') AS a, btrim(val, '1l2') AS b, rtrim(val, 'l1') AS c FROM t4 GROUP BY a,b,c ORDER BY a;
-                                                                                                      QUERY PLAN                                                                                                       
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                QUERY PLAN                                                                                                                                                                                                                
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (ltrim(val, 'av'::text)), (btrim(val, '1l2'::text)), (rtrim(val, 'l1'::text))
    Relations: Aggregate on (t4)
-   Remote SQL: SELECT ltrim(val, 'av'), trimBoth(val, '1l2'), rtrim(val, 'l1') FROM functions_test.t4 GROUP BY (ltrim(val, 'av')), (trimBoth(val, '1l2')), (rtrim(val, 'l1')) ORDER BY ltrim(val, 'av') ASC NULLS LAST
+   Remote SQL: SELECT replaceRegexpOne(val, '\\A[av]+', ''), replaceRegexpOne(replaceRegexpOne(val, '\\A[1l2]+', ''), '[1l2]+\\z', ''), replaceRegexpOne(val, '[l1]+\\z', '') FROM functions_test.t4 GROUP BY (replaceRegexpOne(val, '\\A[av]+', '')), (replaceRegexpOne(replaceRegexpOne(val, '\\A[1l2]+', ''), '[1l2]+\\z', '')), (replaceRegexpOne(val, '[l1]+\\z', '')) ORDER BY replaceRegexpOne(val, '\\A[av]+', '') ASC NULLS LAST
 (4 rows)
 
 SELECT ltrim(val, 'av') AS a, btrim(val, '1l2') AS b, rtrim(val, 'l1') AS c FROM t4 GROUP BY a,b,c ORDER BY a;
-ERROR:  pg_clickhouse: DB::Exception: Syntax error: failed at position 17 (','): , 'av'), trimBoth(val, '1l2'), rtrim(val, 'l1') FROM functions_test.t4 GROUP BY (ltrim(val, 'av')), (trimBoth(val, '1l2')), (rtrim(val, 'l1')) ORDER BY ltrim(va. Expected one of: token, Dot, ClosingRoundBracket, OR, AND, IS NOT DISTINCT FROM, IS NULL, IS NOT NULL, BETWEEN, NOT BETWEEN, LIKE, ILIKE, NOT LIKE, NOT ILIKE, REGEXP, IN, NOT IN, GLOBAL IN, GLOBAL NOT IN, MOD, DIV, alias, AS, identifier
-DETAIL:  Remote Query: SELECT ltrim(val, 'av'), trimBoth(val, '1l2'), rtrim(val, 'l1') FROM functions_test.t4 GROUP BY (ltrim(val, 'av')), (trimBoth(val, '1l2')), (rtrim(val, 'l1')) ORDER BY ltrim(val, 'av') ASC NULLS LAST
+ a  | b  |  c   
+----+----+------
+ l1 | va | va
+ l2 | va | val2
+(2 rows)
+
+-- Trim sets match whole characters, so è must not strip é's lead byte
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT val FROM t4 WHERE btrim('-\è' || val || ']^è', 'è]\[^-') = val AND ltrim('é' || val, 'è') = 'é' || val ORDER BY val;
+                                                                                                                                                                                                       QUERY PLAN                                                                                                                                                                                                       
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan on public.t4
+   Output: val
+   Remote SQL: SELECT val FROM functions_test.t4 WHERE ((replaceRegexpOne(replaceRegexpOne((('-\\è' || val) || ']^è'), '\\A[è\\]\\\\\\[\\^\\-]+', ''), '[è\\]\\\\\\[\\^\\-]+\\z', '') = val)) AND ((replaceRegexpOne(('é' || val), '\\A[è]+', '') = ('é' || val))) ORDER BY replaceRegexpOne(replaceRegexpOne((('-\\è' || val) || ']^è'), '\\A[è\\]\\\\\\[\\^\\-]+', ''), '[è\\]\\\\\\[\\^\\-]+\\z', '') ASC NULLS LAST
+(3 rows)
+
+SELECT val FROM t4 WHERE btrim('-\è' || val || ']^è', 'è]\[^-') = val AND ltrim('é' || val, 'è') = 'é' || val ORDER BY val;
+ val  
+------
+ val1
+ val2
+(2 rows)
+
+-- Non-constant set stays local
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT val FROM t4 WHERE rtrim(val, val) = '';
+                   QUERY PLAN                    
+-------------------------------------------------
+ Foreign Scan on public.t4
+   Output: val
+   Filter: (rtrim(t4.val, t4.val) = ''::text)
+   Remote SQL: SELECT val FROM functions_test.t4
+(4 rows)
+
 EXPLAIN (VERBOSE, COSTS OFF) SELECT strpos(val, 'val') AS a FROM t4 GROUP BY a ORDER BY a;
                                                                         QUERY PLAN                                                                         
 -----------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1654,7 +1686,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < statement_timestamp();
 (3 rows)
 
 SELECT * FROM t1 WHERE c < statement_timestamp() ORDER BY a LIMIT 2;
-ERROR:  pg_clickhouse: DB::Exception: Function with name 'nowInBlock64' does not exists. In scope SELECT a, b, c FROM functions_test.t1 WHERE c < nowInBlock64(6, 'America/Los_Angeles') ORDER BY a ASC NULLS LAST LIMIT 2. Maybe you meant: ['nowInBlock']
+ERROR:  pg_clickhouse: DB::Exception: Unknown function nowInBlock64. Maybe you meant: ['nowInBlock']: While processing SELECT a, b, c FROM functions_test.t1 WHERE c < nowInBlock64(6, 'America/Los_Angeles') ORDER BY a ASC NULLS LAST LIMIT 2
 DETAIL:  Remote Query: SELECT a, b, c FROM functions_test.t1 WHERE ((c < nowInBlock64(6, 'America/Los_Angeles'))) ORDER BY a ASC NULLS LAST LIMIT 2
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < transaction_timestamp();
                                                 QUERY PLAN                                                
@@ -1665,7 +1697,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < transaction_timestamp();
 (3 rows)
 
 SELECT * FROM t1 WHERE c < transaction_timestamp() ORDER BY a LIMIT 2;
-ERROR:  pg_clickhouse: DB::Exception: Function with name 'nowInBlock64' does not exists. In scope SELECT a, b, c FROM functions_test.t1 WHERE c < nowInBlock64(6, 'America/Los_Angeles') ORDER BY a ASC NULLS LAST LIMIT 2. Maybe you meant: ['nowInBlock']
+ERROR:  pg_clickhouse: DB::Exception: Unknown function nowInBlock64. Maybe you meant: ['nowInBlock']: While processing SELECT a, b, c FROM functions_test.t1 WHERE c < nowInBlock64(6, 'America/Los_Angeles') ORDER BY a ASC NULLS LAST LIMIT 2
 DETAIL:  Remote Query: SELECT a, b, c FROM functions_test.t1 WHERE ((c < nowInBlock64(6, 'America/Los_Angeles'))) ORDER BY a ASC NULLS LAST LIMIT 2
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < clock_timestamp();
                                                 QUERY PLAN                                                
@@ -1676,7 +1708,7 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < clock_timestamp();
 (3 rows)
 
 SELECT * FROM t1 WHERE c < clock_timestamp() ORDER BY a LIMIT 2;
-ERROR:  pg_clickhouse: DB::Exception: Function with name 'nowInBlock64' does not exists. In scope SELECT a, b, c FROM functions_test.t1 WHERE c < nowInBlock64(6, 'America/Los_Angeles') ORDER BY a ASC NULLS LAST LIMIT 2. Maybe you meant: ['nowInBlock']
+ERROR:  pg_clickhouse: DB::Exception: Unknown function nowInBlock64. Maybe you meant: ['nowInBlock']: While processing SELECT a, b, c FROM functions_test.t1 WHERE c < nowInBlock64(6, 'America/Los_Angeles') ORDER BY a ASC NULLS LAST LIMIT 2
 DETAIL:  Remote Query: SELECT a, b, c FROM functions_test.t1 WHERE ((c < nowInBlock64(6, 'America/Los_Angeles'))) ORDER BY a ASC NULLS LAST LIMIT 2
 -- Check SQL Value functions.
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM t1 WHERE c < CURRENT_DATE;
@@ -1928,11 +1960,8 @@ SELECT * FROM t1 WHERE concat_ws(',', a, b, 'foo', c) = '2,3,foo,2019-01-02 10:0
 (3 rows)
 
 SELECT * FROM t1 WHERE concat_ws(',', a, b, 'foo', c) = '2,3,foo,2019-01-02 10:00:00';
- a | b |          c          
----+---+---------------------
- 2 | 3 | 2019-01-02 10:00:00
-(1 row)
-
+ERROR:  pg_clickhouse: DB::Exception: Illegal column Int32 of argument of function concat: while executing 'FUNCTION concat(',' : 3, a : 0) -> concat(',', a) String : 8'
+DETAIL:  Remote Query: SELECT a, b, c FROM functions_test.t1 WHERE ((substring(concat(ifNull(concat(',', a), ''), ifNull(concat(',', b), ''), ifNull(concat(',', 'foo'), ''), ifNull(concat(',', c), '')), length(',') + 1) = '2,3,foo,2019-01-02 10:00:00'))
 -- concat_ws skips NULL values.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT a FROM t3 WHERE concat_ws('/', a, nullif(b, 3)) = '2';
@@ -1944,11 +1973,8 @@ SELECT a FROM t3 WHERE concat_ws('/', a, nullif(b, 3)) = '2';
 (3 rows)
 
 SELECT a FROM t3 WHERE concat_ws('/', a, nullif(b, 3)) = '2';
- a 
----
- 2
-(1 row)
-
+ERROR:  pg_clickhouse: DB::Exception: Illegal column Int32 of argument of function concat: while executing 'FUNCTION concat('/' : 2, a : 0) -> concat('/', a) String : 7'
+DETAIL:  Remote Query: SELECT a FROM functions_test.t3 WHERE ((substring(concat(ifNull(concat('/', a), ''), ifNull(concat('/', NULLIF(b,3)), '')), length('/') + 1) = '2'))
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT a FROM t3 WHERE concat_ws('/', NULL, a, NULL, b) = '2/3';
                                                                          QUERY PLAN                                                                         
@@ -1959,43 +1985,35 @@ SELECT a FROM t3 WHERE concat_ws('/', NULL, a, NULL, b) = '2/3';
 (3 rows)
 
 SELECT a FROM t3 WHERE concat_ws('/', NULL, a, NULL, b) = '2/3';
- a 
----
- 2
-(1 row)
-
--- concat_ws with a NULL separator returns NULL.
+ERROR:  pg_clickhouse: DB::Exception: Illegal column Int32 of argument of function concat: while executing 'FUNCTION concat('/' : 2, a : 0) -> concat('/', a) String : 6'
+DETAIL:  Remote Query: SELECT a FROM functions_test.t3 WHERE ((substring(concat(ifNull(concat('/', a), ''), ifNull(concat('/', b), '')), length('/') + 1) = '2/3'))
+-- concat_ws with a NULL separator returns NULL and stays local.
 EXPLAIN (VERBOSE, COSTS OFF)
-SELECT a FROM t3 WHERE concat_ws(nullif(b::text, '3'), a, b) IS NULL ORDER BY a;
-                                                                                                                             QUERY PLAN                                                                                                                             
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+SELECT a FROM t3 WHERE concat_ws(NULL, a, b) IS NULL ORDER BY a;
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Foreign Scan on public.t3
    Output: a
-   Remote SQL: SELECT a FROM functions_test.t3 WHERE ((substring(concat(ifNull(concat(NULLIF(CAST(b AS String),'3'), a), ''), ifNull(concat(NULLIF(CAST(b AS String),'3'), b), '')), length(NULLIF(CAST(b AS String),'3')) + 1) IS NULL)) ORDER BY a ASC NULLS LAST
-(3 rows)
+   Filter: (concat_ws(NULL::text, t3.a, t3.b) IS NULL)
+   Remote SQL: SELECT a, b FROM functions_test.t3 ORDER BY a ASC NULLS LAST
+(4 rows)
 
-SELECT a FROM t3 WHERE concat_ws(nullif(b::text, '3'), a, b) IS NULL ORDER BY a;
- a 
----
- 2
-(1 row)
+SELECT a FROM t3 WHERE concat_ws(NULL, a, b) IS NULL ORDER BY a;
+ a  
+----
+  1
+  2
+  3
+  4
+  5
+  6
+  7
+  8
+  9
+ 10
+(10 rows)
 
--- concat_ws with a non-constant separator or VARIADIC array.
-EXPLAIN (VERBOSE, COSTS OFF)
-SELECT a FROM t3 WHERE concat_ws(b::text, a, a) = '232';
-                                                                                              QUERY PLAN                                                                                              
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Foreign Scan on public.t3
-   Output: a
-   Remote SQL: SELECT a FROM functions_test.t3 WHERE ((substring(concat(ifNull(concat(CAST(b AS String), a), ''), ifNull(concat(CAST(b AS String), a), '')), length(CAST(b AS String)) + 1) = '232'))
-(3 rows)
-
-SELECT a FROM t3 WHERE concat_ws(b::text, a, a) = '232';
- a 
----
- 2
-(1 row)
-
+-- concat_ws with a VARIADIC array.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT a FROM t3 WHERE concat_ws('/', VARIADIC ARRAY[a, b]) = '2/3';
                                                                          QUERY PLAN                                                                         
@@ -2006,11 +2024,8 @@ SELECT a FROM t3 WHERE concat_ws('/', VARIADIC ARRAY[a, b]) = '2/3';
 (3 rows)
 
 SELECT a FROM t3 WHERE concat_ws('/', VARIADIC ARRAY[a, b]) = '2/3';
- a 
----
- 2
-(1 row)
-
+ERROR:  pg_clickhouse: DB::Exception: Illegal column Int32 of argument of function concat: while executing 'FUNCTION concat('/' : 2, a : 0) -> concat('/', a) String : 6'
+DETAIL:  Remote Query: SELECT a FROM functions_test.t3 WHERE ((substring(concat(ifNull(concat('/', a), ''), ifNull(concat('/', b), '')), length('/') + 1) = '2/3'))
 -- Test fuzzystrmatch pushdown.
 CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;
 -- soundex pushes down with same name.
@@ -2041,7 +2056,7 @@ SELECT * FROM t4 WHERE levenshtein(val, 'val1') <= 1;
 (3 rows)
 
 SELECT * FROM t4 WHERE levenshtein(val, 'val1') <= 1;
-ERROR:  pg_clickhouse: DB::Exception: Function with name 'editDistanceUTF8' does not exists. In scope SELECT val FROM functions_test.t4 WHERE editDistanceUTF8(val, 'val1') <= 1. Maybe you meant: ['editDistance','ngramDistanceUTF8']
+ERROR:  pg_clickhouse: DB::Exception: Unknown function editDistanceUTF8. Maybe you meant: ['ngramDistanceUTF8']: While processing editDistanceUTF8(val, 'val1') <= 1
 DETAIL:  Remote Query: SELECT val FROM functions_test.t4 WHERE ((editDistanceUTF8(val, 'val1') <= 1))
 -- 5-arg levenshtein (custom costs) evaluates locally.
 EXPLAIN (VERBOSE, COSTS OFF)
@@ -2908,10 +2923,41 @@ SELECT crc32(val::bytea) c FROM t4 GROUP BY c ORDER BY c;
 (4 rows)
 
 \endif
--- lower(text) / upper(text) push down as lowerUTF8 / upperUTF8.
+-- lower(text) / upper(text) push down as lower / upper under C encoding, as
+-- lowerUTF8 / upperUTF8 otherwise.
 CALL clickhouse_perform('functions_admin', $$
     INSERT INTO functions_test.t4 VALUES ('VAL3'), ('Mixed')
 $$);
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT val FROM t4 WHERE lower(val COLLATE "C") = 'val3';
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
+ Foreign Scan on public.t4
+   Output: val
+   Remote SQL: SELECT val FROM functions_test.t4 WHERE ((lower(val) = 'val3'))
+(3 rows)
+
+SELECT val FROM t4 WHERE lower(val COLLATE "C") = 'val3';
+ val  
+------
+ VAL3
+(1 row)
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT val FROM t4 WHERE upper(val COLLATE "C") = 'VAL1';
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
+ Foreign Scan on public.t4
+   Output: val
+   Remote SQL: SELECT val FROM functions_test.t4 WHERE ((upper(val) = 'VAL1'))
+(3 rows)
+
+SELECT val FROM t4 WHERE upper(val COLLATE "C") = 'VAL1';
+ val  
+------
+ val1
+(1 row)
+
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT val FROM t4 WHERE lower(val) = 'val3';
                                     QUERY PLAN                                     
@@ -3074,12 +3120,12 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT replace(val, 'l', 'L'), count(*) FROM t4 WHERE val LIKE 'val%' GROUP BY 1 ORDER BY 1;
                                       QUERY PLAN                                       
 ---------------------------------------------------------------------------------------
- Sort
-   Output: (replace(val, 'l'::text, 'L'::text)), (count(*))
-   Sort Key: (replace(t4.val, 'l'::text, 'L'::text))
-   ->  HashAggregate
-         Output: (replace(val, 'l'::text, 'L'::text)), count(*)
-         Group Key: replace(t4.val, 'l'::text, 'L'::text)
+ GroupAggregate
+   Output: (replace(val, 'l'::text, 'L'::text)), count(*)
+   Group Key: (replace(t4.val, 'l'::text, 'L'::text))
+   ->  Sort
+         Output: (replace(val, 'l'::text, 'L'::text))
+         Sort Key: (replace(t4.val, 'l'::text, 'L'::text))
          ->  Foreign Scan on public.t4
                Output: replace(val, 'l'::text, 'L'::text)
                Remote SQL: SELECT val FROM functions_test.t4 WHERE ((val LIKE 'val%'))
@@ -3320,7 +3366,7 @@ SELECT encode(val::bytea, 'base64url') AS b FROM t4 GROUP BY b ORDER BY b;
 (4 rows)
 
 SELECT encode(val::bytea, 'base64url') AS b FROM t4 GROUP BY b ORDER BY b;
-ERROR:  pg_clickhouse: DB::Exception: Function with name 'base64URLEncode' does not exists. In scope SELECT base64URLEncode(CAST(val, 'String')) FROM functions_test.t4 GROUP BY base64URLEncode(CAST(val, 'String')) ORDER BY base64URLEncode(CAST(val, 'String')) ASC NULLS LAST. Maybe you meant: ['base64Encode','base64Decode']
+ERROR:  pg_clickhouse: DB::Exception: Unknown function base64URLEncode. Maybe you meant: ['base64Encode','base64Decode']
 DETAIL:  Remote Query: SELECT base64URLEncode(CAST(val AS String)) FROM functions_test.t4 GROUP BY (base64URLEncode(CAST(val AS String))) ORDER BY base64URLEncode(CAST(val AS String)) ASC NULLS LAST
 -- The 60-byte input crosses base64's 76-char line break boundary, exercising
 -- that base64url emits no newline; matching against PG's own output of the same
@@ -3330,7 +3376,7 @@ WHERE encode(val::bytea, 'base64url') IN (
     encode(repeat('a', 57)::bytea, 'base64url'),
     encode(repeat('a', 60)::bytea, 'base64url')
 ) ORDER BY n;
-ERROR:  pg_clickhouse: DB::Exception: Function with name 'base64URLEncode' does not exists. In scope SELECT val FROM functions_test.t4 WHERE base64URLEncode(CAST(val, 'String')) IN ('YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh', 'YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh') ORDER BY length(val) ASC NULLS LAST. Maybe you meant: ['base64Encode','base64Decode']
+ERROR:  pg_clickhouse: DB::Exception: Unknown function base64URLEncode. Maybe you meant: ['base64Encode','base64Decode']: While processing base64URLEncode(CAST(val, 'String')) IN ('YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh', 'YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh')
 DETAIL:  Remote Query: SELECT val FROM functions_test.t4 WHERE ((base64URLEncode(CAST(val AS String)) IN ('YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh','YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh'))) ORDER BY length(val) ASC NULLS LAST
 \endif
 DROP USER MAPPING FOR CURRENT_USER SERVER functions_loopback;

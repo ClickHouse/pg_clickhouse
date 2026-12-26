@@ -1,0 +1,283 @@
+-- Differential test: every query below runs twice, on ClickHouse through
+-- foreign tables and on local copies of the same rows, and the two results are
+-- compared. The foreign tables must behave like Postgres tables, so the status
+-- of a query should be "same".
+--
+-- "DIFFERENT" means that the rows differ, "ERROR" that the query fails on the
+-- foreign tables only. The queries that have such a status today name the
+-- issue that describes the difference. When you fix one, its status becomes
+-- "same": update the expected output and remove the issue from the list. A
+-- query that changes from "same" to anything else is a regression.
+--
+-- To add a case, add a line to differential.queries: a name, the issue if it
+-- is a known difference, the query, and the settings to run it with, if any.
+--
+-- The setup of the tables and of the comparison is not echoed.
+\unset ECHO
+INSERT INTO differential.queries (name, issue, query, settings) VALUES
+-- Filters
+('filter int',            NULL, $q$SELECT id FROM nums WHERE i > 15$q$, NULL),
+('filter int null',       NULL, $q$SELECT id FROM nums WHERE i IS NULL OR i <> 10$q$, NULL),
+('filter in',             NULL, $q$SELECT id FROM nums WHERE i IN (10, 40, 99)$q$, NULL),
+('filter not in',         NULL, $q$SELECT id FROM nums WHERE i NOT IN (10, 40)$q$, NULL),
+('filter between',        NULL, $q$SELECT id FROM nums WHERE i BETWEEN 10 AND 20$q$, NULL),
+('filter float',          NULL, $q$SELECT id FROM nums WHERE f < 2 AND f > -2$q$, NULL),
+('filter numeric',        NULL, $q$SELECT id FROM nums WHERE n >= 2.5$q$, NULL),
+('filter or and',         NULL, $q$SELECT id FROM nums WHERE (i = 10 OR g = 2) AND NOT (f > 2.6)$q$, NULL),
+('filter is distinct',    NULL, $q$SELECT id FROM nums WHERE i IS DISTINCT FROM 10$q$, NULL),
+('filter text',           NULL, $q$SELECT id FROM strs WHERE t = 'abc' OR t > 'h'$q$, NULL),
+('filter text null',      NULL, $q$SELECT id FROM strs WHERE t IS NULL OR t = ''$q$, NULL),
+('filter like',           NULL, $q$SELECT id FROM strs WHERE t LIKE 'abc%' OR t LIKE '%rld'$q$, NULL),
+('filter ilike',          NULL, $q$SELECT id FROM strs WHERE t ILIKE 'ABC%'$q$, NULL),
+('filter date',           NULL, $q$SELECT id FROM times WHERE d = '2024-01-15' OR d < '2000-01-01'$q$, NULL),
+('filter timestamp',      NULL, $q$SELECT id FROM times WHERE ts >= '2024-03-01 00:00:00+00'$q$, NULL),
+('filter bool',           NULL, $q$SELECT id FROM t1 WHERE bl AND a > 10$q$, NULL),
+-- Expressions
+('arithmetic',            NULL, $q$SELECT id, i + 1, i * 2, -i, abs(i) FROM nums$q$, NULL),
+('integer division',      NULL, $q$SELECT id, i / 3, i % 3 FROM nums$q$, NULL),
+('coalesce nullif',       NULL, $q$SELECT id, coalesce(i, -1), nullif(i, 10) FROM nums$q$, NULL),
+('case',                  NULL, $q$SELECT id, CASE WHEN i > 15 THEN 'big' WHEN i IS NULL THEN 'none' ELSE 'small' END FROM nums$q$, NULL),
+('text functions',        NULL, $q$SELECT id, upper(t), lower(t), length(t), t || '!' FROM strs$q$, NULL),
+('date parts',            NULL, $q$SELECT id, extract(year FROM d), extract(month FROM d), extract(day FROM d) FROM times$q$, NULL),
+('date_trunc',            NULL, $q$SELECT id, date_trunc('day', ts), date_trunc('month', ts) FROM times$q$, NULL),
+('date arithmetic',       NULL, $q$SELECT id FROM times WHERE d + 1 > '2024-01-15' AND ts + interval '1 hour' > '2024-01-15 11:00:00+00'$q$, NULL),
+('interval times column', NULL, $q$SELECT id, d + id * interval '1 day', ts - id * interval '1 month 2 hours' FROM times GROUP BY 1, 2, 3$q$, NULL),
+('interval times filter', NULL, $q$SELECT id FROM times WHERE d + id * interval '1 day' < DATE '2024-02-01'$q$, NULL),
+('interval expressions',  NULL, $q$SELECT id, d + interval '3 days' / id, d + (interval '1 day' + id * interval '1 day') FROM times GROUP BY 1, 2, 3$q$, NULL),
+('interval case',         NULL, $q$SELECT id, d + CASE WHEN id = 1 THEN interval '1 day' ELSE interval '1 month' END FROM times GROUP BY 1, 2$q$, NULL),
+('interval constant',     NULL, $q$SELECT id FROM times WHERE ts2 - ts > interval '0.5 seconds'$q$, NULL),
+('interval in months',    NULL, $q$SELECT id FROM times WHERE ts2 - ts < interval '1 month'$q$, NULL),
+('array functions',       NULL, $q$SELECT id, cardinality(arr), 10 = ANY(arr), arr @> ARRAY[10] FROM arrs$q$, NULL),
+('concat_ws sep',         NULL, $q$SELECT id, concat_ws(pat, t, 'x') FROM strs GROUP BY 1, 2$q$, NULL),
+('array_to_string sep',   NULL, $q$SELECT id, array_to_string(tags, id::text) FROM arrs GROUP BY 1, 2$q$, NULL),
+('split_part sep',        NULL, $q$SELECT id, split_part(t, pat, 1) FROM strs GROUP BY 1, 2$q$, NULL),
+('string_to_array sep',   NULL, $q$SELECT id, string_to_array(t, pat) FROM strs GROUP BY 1, 2$q$, NULL),
+('string_to_array null',  NULL, $q$SELECT id, string_to_array(t, NULL) FROM strs GROUP BY 1, 2$q$, NULL),
+-- Aggregates
+('count',                 NULL, $q$SELECT count(*), count(i), count(DISTINCT g) FROM nums$q$, NULL),
+('sum min max',           NULL, $q$SELECT sum(i), sum(n), min(f), max(n) FROM nums WHERE id <= 7$q$, NULL),
+('aggregates of nothing', NULL, $q$SELECT count(*), sum(i), avg(f), min(n), max(i) FROM nums WHERE id < 0$q$, NULL),
+('group by',              NULL, $q$SELECT g, count(*), sum(i), min(n) FROM nums GROUP BY g$q$, NULL),
+('group by having',       NULL, $q$SELECT g, count(*) FROM nums GROUP BY g HAVING count(*) > 1 AND sum(i) IS NOT NULL$q$, NULL),
+('group by expression',   NULL, $q$SELECT i % 20 AS k, count(*) FROM nums GROUP BY 1$q$, NULL),
+('aggregate filter',      NULL, $q$SELECT count(*) FILTER (WHERE i > 10), sum(i) FILTER (WHERE g = 1) FROM nums$q$, NULL),
+('min max text',          NULL, $q$SELECT min(t), max(t) FROM strs$q$, NULL),
+('bool aggregates',       NULL, $q$SELECT a, bool_and(bl), bool_or(bl) FROM t1 GROUP BY a$q$, NULL),
+('string_agg sep',        NULL, $q$SELECT string_agg(v, s) FROM t1 JOIN t2 ON t1.id = t2.t1_id WHERE t1.id = 2$q$, NULL),
+('string_agg null',       NULL, $q$SELECT string_agg(s, NULL) FROM t1$q$, NULL),
+-- Joins and subqueries
+('inner join',            NULL, $q$SELECT t1.id, t2.id FROM t1 JOIN t2 ON t1.id = t2.t1_id$q$, NULL),
+('left join',             NULL, $q$SELECT t1.id, t2.id, t2.n FROM t1 LEFT JOIN t2 ON t1.id = t2.t1_id$q$, NULL),
+('left join is null',     NULL, $q$SELECT t1.id FROM t1 LEFT JOIN t2 ON t1.id = t2.t1_id WHERE t2.id IS NULL$q$, NULL),
+('join nullable key',     NULL, $q$SELECT t2.id, t3.id FROM t2 JOIN t3 ON t3.t2_id = t2.id$q$, NULL),
+('join aggregate',        NULL, $q$SELECT t1.a, count(*), sum(t2.n) FROM t1 JOIN t2 ON t1.id = t2.t1_id GROUP BY t1.a$q$, NULL),
+('exists',                NULL, $q$SELECT id FROM t1 WHERE EXISTS (SELECT 1 FROM t2 WHERE t2.t1_id = t1.id)$q$, NULL),
+('not exists',            NULL, $q$SELECT id FROM t1 WHERE NOT EXISTS (SELECT 1 FROM t2 WHERE t2.t1_id = t1.id)$q$, NULL),
+('in subquery',           NULL, $q$SELECT id FROM t1 WHERE id IN (SELECT t1_id FROM t2 WHERE n > 2)$q$, NULL),
+('scalar subquery',       NULL, $q$SELECT id FROM t1 WHERE a > (SELECT avg(a) FROM t1)$q$, NULL),
+-- Sorting, limits and window functions
+('order by limit',        NULL, $q$SELECT id FROM nums ORDER BY i NULLS FIRST, id LIMIT 3$q$, NULL),
+('order by desc offset',  NULL, $q$SELECT id FROM nums ORDER BY f DESC NULLS LAST, id LIMIT 3 OFFSET 2$q$, NULL),
+('row_number',            NULL, $q$SELECT id, row_number() OVER (PARTITION BY a ORDER BY id) FROM t1$q$, NULL),
+('window sum',            NULL, $q$SELECT id, sum(a) OVER (ORDER BY id), count(*) OVER (PARTITION BY a) FROM t1$q$, NULL),
+('window string_agg sep', NULL, $q$SELECT id, string_agg(s, s) OVER (ORDER BY id) FROM t1$q$, NULL),
+('window top one',        NULL, $q$SELECT * FROM (SELECT id, a, row_number() OVER (PARTITION BY a ORDER BY id) AS rn FROM t1) s WHERE rn = 1$q$, NULL),
+-- Known differences, with their issues
+('null parameter',        '#511', $q$SELECT id FROM strs WHERE t = (SELECT max(x) FROM (VALUES (NULL::text)) v(x))$q$, NULL),
+('with ties',             NULL, $q$SELECT id, a FROM t1 ORDER BY a DESC FETCH FIRST 1 ROWS WITH TIES$q$, NULL),
+('whole row',             '#525', $q$SELECT count(t1) FROM t1$q$, NULL),
+('join of a join',        NULL, $q$SELECT t1.id FROM t1 WHERE EXISTS (SELECT 1 FROM t2 JOIN t3 ON t3.t2_id = t2.id WHERE t2.t1_id = t1.id)$q$, NULL),
+('distinct window',       '#528', $q$SELECT DISTINCT a, count(*) OVER (PARTITION BY a) FROM t1$q$, NULL),
+('limit all offset',      NULL, $q$SELECT id FROM t1 ORDER BY id LIMIT ALL OFFSET 4$q$, NULL),
+('negative limit',        NULL, $q$SELECT id FROM t1 ORDER BY id LIMIT -1$q$, NULL),
+('correlated count',      '#533', $q$SELECT id FROM t1 WHERE (SELECT count(*) FROM t2 WHERE t2.t1_id = t1.id) = 0$q$, NULL),
+('sum bigint',            '#534', $q$SELECT sum(b) FROM nums$q$, NULL),
+('percentile_disc',       '#535', $q$SELECT percentile_disc(0.4) WITHIN GROUP (ORDER BY n) FROM t2$q$, NULL),
+('window exclude',        NULL, $q$SELECT id, sum(a) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW) FROM t1$q$, NULL),
+('lag not nullable',      '#537', $q$SELECT id, lag(a) OVER (ORDER BY id), lead(s) OVER (ORDER BY id) FROM t1$q$, NULL),
+('stddev of one row',     '#538', $q$SELECT stddev_samp(a), var_samp(a) FROM t1 WHERE id = 1$q$, NULL),
+('bit_and of nothing',    '#538', $q$SELECT bit_and(a), bit_or(a) FROM t1 WHERE id < 0$q$, NULL),
+('string_agg filter',     '#539', $q$SELECT string_agg(s, ',') FILTER (WHERE a > 10) FROM t1$q$, NULL),
+('subquery order by',     '#540', $q$SELECT id FROM t1 WHERE (SELECT min(t2.id) FROM t2 WHERE t2.t1_id = t1.id) = t1.id ORDER BY id$q$, NULL),
+('window variance',       '#541', $q$SELECT id, variance(a) OVER () FROM t1$q$, NULL),
+('ntile without order',   '#541', $q$SELECT id, ntile(1) OVER () FROM t1$q$, NULL),
+('case on bool',          '#542', $q$SELECT id FROM t1 WHERE (CASE bl WHEN true THEN 1 ELSE 0 END) = 1$q$, NULL),
+('in timestamptz',        '#543', $q$SELECT id FROM times WHERE ts IN ('2024-01-15 00:00:00+00', '2024-03-09 17:00:00+00')$q$, NULL),
+('datestyle',             '#544', $q$SELECT id FROM times WHERE d = '2024-01-15'$q$, '{datestyle,"SQL, DMY"}'),
+('extra_float_digits',    '#544', $q$SELECT id FROM nums WHERE f < 2.7000000000000006::float8 AND f > 2.6999999999999997::float8$q$, '{extra_float_digits,0}'),
+('regex newline',         '#545', $q$SELECT id FROM strs WHERE t ~ 'line1.line2'$q$, NULL),
+('cast to text of null',  '#546', $q$SELECT id FROM nums WHERE i::text LIKE '1%'$q$, NULL),
+('numeric to text',       '#546', $q$SELECT id, n::text FROM nums GROUP BY 1, 2$q$, NULL),
+('float to int',          '#547', $q$SELECT id, f::int FROM nums WHERE id <= 7 GROUP BY 1, 2$q$, NULL),
+('timestamp difference',  '#548', $q$SELECT id, ts2 - ts FROM times GROUP BY 1, 2$q$, NULL),
+('extract isodow',        '#549', $q$SELECT id FROM times WHERE extract(isodow FROM d) = 1$q$, NULL),
+('extract second',        '#550', $q$SELECT id FROM times WHERE extract(second FROM ts) > 45.5$q$, NULL),
+('extract epoch range',   '#550', $q$SELECT id FROM old_times WHERE extract(epoch FROM ts) < 0$q$, NULL),
+('date_trunc range',      '#551', $q$SELECT id, date_trunc('day', ts) FROM old_times GROUP BY 1, 2$q$, NULL),
+('array subscript',       '#552', $q$SELECT id FROM arrs WHERE arr[2] IS NULL$q$, NULL),
+('greatest date',         '#553', $q$SELECT id FROM times WHERE greatest(d, DATE '2000-01-01') = '2000-01-01'$q$, NULL),
+('numeric modulo',        '#554', $q$SELECT id, n % 2 FROM nums GROUP BY 1, 2$q$, NULL),
+('varchar cast',          '#555', $q$SELECT id, t::varchar(3) FROM strs GROUP BY 1, 2$q$, NULL),
+('session time zone',     '#556', $q$SELECT id FROM times WHERE ts >= d$q$, '{timezone,America/New_York}'),
+('float to numeric',      '#557', $q$SELECT id, f::numeric FROM nums WHERE id <= 7 GROUP BY 1, 2$q$, NULL),
+('like backslash',        '#558', $q$SELECT id FROM strs WHERE t LIKE 'h\ello'$q$, NULL),
+('string_to_array',       '#559', $q$SELECT id, string_to_array(t, ' ') FROM strs GROUP BY 1, 2$q$, NULL),
+('array_fill',            NULL, $q$SELECT id FROM arrs WHERE array_fill(id, ARRAY[2]) = ARRAY[1, 1]$q$, NULL),
+('nan comparison',        '#561', $q$SELECT id FROM floats WHERE f > 2$q$, NULL),
+('var_pop',               '#562', $q$SELECT var_pop(val) FROM spread$q$, NULL),
+('avg',                   '#568', $q$SELECT avg(i), avg(n) FROM nums WHERE id <= 7$q$, NULL);
+CREATE TABLE differential.statuses AS
+SELECT ord, name, issue, differential.status(query, settings) AS status
+  FROM differential.queries;
+SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORDER BY ord;
+         name          | issue |  status   
+-----------------------+-------+-----------
+ filter int            |       | same
+ filter int null       |       | same
+ filter in             |       | same
+ filter not in         |       | same
+ filter between        |       | same
+ filter float          |       | same
+ filter numeric        |       | same
+ filter or and         |       | same
+ filter is distinct    |       | same
+ filter text           |       | same
+ filter text null      |       | same
+ filter like           |       | same
+ filter ilike          |       | same
+ filter date           |       | same
+ filter timestamp      |       | same
+ filter bool           |       | same
+ arithmetic            |       | same
+ integer division      |       | same
+ coalesce nullif       |       | same
+ case                  |       | same
+ text functions        |       | same
+ date parts            |       | same
+ date_trunc            |       | same
+ date arithmetic       |       | same
+ interval times column |       | same
+ interval times filter |       | same
+ interval expressions  |       | same
+ interval case         |       | same
+ interval constant     |       | same
+ interval in months    |       | same
+ array functions       |       | same
+ concat_ws sep         |       | same
+ array_to_string sep   |       | same
+ split_part sep        |       | same
+ string_to_array sep   |       | same
+ string_to_array null  |       | same
+ count                 |       | same
+ sum min max           |       | same
+ aggregates of nothing |       | same
+ group by              |       | same
+ group by having       |       | same
+ group by expression   |       | same
+ aggregate filter      |       | same
+ min max text          |       | same
+ bool aggregates       |       | same
+ string_agg sep        |       | same
+ string_agg null       |       | same
+ inner join            |       | same
+ left join             |       | same
+ left join is null     |       | same
+ join nullable key     |       | same
+ join aggregate        |       | same
+ exists                |       | same
+ not exists            |       | same
+ in subquery           |       | same
+ scalar subquery       |       | same
+ order by limit        |       | same
+ order by desc offset  |       | same
+ row_number            |       | same
+ window sum            |       | same
+ window string_agg sep |       | same
+ window top one        |       | same
+ null parameter        | #511  | DIFFERENT
+ with ties             |       | same
+ whole row             | #525  | ERROR
+ join of a join        |       | same
+ distinct window       | #528  | ERROR
+ limit all offset      |       | same
+ negative limit        |       | same
+ correlated count      | #533  | DIFFERENT
+ sum bigint            | #534  | DIFFERENT
+ percentile_disc       | #535  | DIFFERENT
+ window exclude        |       | same
+ lag not nullable      | #537  | DIFFERENT
+ stddev of one row     | #538  | DIFFERENT
+ bit_and of nothing    | #538  | DIFFERENT
+ string_agg filter     | #539  | ERROR
+ subquery order by     | #540  | ERROR
+ window variance       | #541  | ERROR
+ ntile without order   | #541  | ERROR
+ case on bool          | #542  | ERROR
+ in timestamptz        | #543  | ERROR
+ datestyle             | #544  | ERROR
+ extra_float_digits    | #544  | DIFFERENT
+ regex newline         | #545  | DIFFERENT
+ cast to text of null  | #546  | ERROR
+ numeric to text       | #546  | ERROR
+ float to int          | #547  | DIFFERENT
+ timestamp difference  | #548  | ERROR
+ extract isodow        | #549  | ERROR
+ extract second        | #550  | DIFFERENT
+ extract epoch range   | #550  | ERROR
+ date_trunc range      | #551  | DIFFERENT
+ array subscript       | #552  | DIFFERENT
+ greatest date         | #553  | ERROR
+ numeric modulo        | #554  | DIFFERENT
+ varchar cast          | #555  | DIFFERENT
+ session time zone     | #556  | DIFFERENT
+ float to numeric      | #557  | DIFFERENT
+ like backslash        | #558  | DIFFERENT
+ string_to_array       | #559  | DIFFERENT
+ array_fill            |       | same
+ nan comparison        | #561  | DIFFERENT
+ var_pop               | #562  | DIFFERENT
+ avg                   | #568  | DIFFERENT
+(105 rows)
+
+-- A known difference that is the same now, or a difference without an issue
+SELECT name, issue, status FROM differential.statuses
+ WHERE (status = 'same') <> (issue IS NULL) ORDER BY ord;
+ name | issue | status 
+------+-------+--------
+(0 rows)
+
+CALL clickhouse_perform('differential_admin', 'DROP DATABASE differential_test');
+DROP USER MAPPING FOR CURRENT_USER SERVER differential_loopback;
+DROP SERVER differential_loopback CASCADE;
+NOTICE:  drop cascades to 10 other objects
+DETAIL:  drop cascades to foreign table differential_f.arrs
+drop cascades to foreign table differential_f.floats
+drop cascades to foreign table differential_f.nums
+drop cascades to foreign table differential_f.old_times
+drop cascades to foreign table differential_f.spread
+drop cascades to foreign table differential_f.strs
+drop cascades to foreign table differential_f.t1
+drop cascades to foreign table differential_f.t2
+drop cascades to foreign table differential_f.t3
+drop cascades to foreign table differential_f.times
+DROP USER MAPPING FOR CURRENT_USER SERVER differential_admin;
+DROP SERVER differential_admin CASCADE;
+DROP SCHEMA differential_f;
+DROP SCHEMA differential_l CASCADE;
+NOTICE:  drop cascades to 10 other objects
+DETAIL:  drop cascades to table differential_l.arrs
+drop cascades to table differential_l.floats
+drop cascades to table differential_l.nums
+drop cascades to table differential_l.old_times
+drop cascades to table differential_l.spread
+drop cascades to table differential_l.strs
+drop cascades to table differential_l.t1
+drop cascades to table differential_l.t2
+drop cascades to table differential_l.t3
+drop cascades to table differential_l.times
+DROP SCHEMA differential CASCADE;
+NOTICE:  drop cascades to 4 other objects
+DETAIL:  drop cascades to function differential.result(text,text,text[])
+drop cascades to function differential.status(text,text[])
+drop cascades to table differential.queries
+drop cascades to table differential.statuses

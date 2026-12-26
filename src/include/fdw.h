@@ -194,6 +194,12 @@ typedef struct CHFdwRelationInfo {
     /* joinclauses contains only JOIN/ON conditions for an outer join */
     List* joinclauses; /* List of RestrictInfo */
 
+    /*
+     * All conditions of the join (List of RestrictInfo), for the paths that
+     * replace it: the planner takes the conditions without Vars from there.
+     */
+    List* restrictlist;
+
     /* Upper relation information */
     UpperRelationKind stage;
 
@@ -286,6 +292,7 @@ chfdw_extract_options(
     chc_compression* compression,
     tls_mode* tls,
     tls_version* min_tls_version,
+    char** tls_server_name,
     pgch_encoding_check* encoding_check
 );
 extern List*
@@ -301,7 +308,12 @@ chfdw_table_settings(Oid relid);
 extern List*
 chfdw_merge_settings(const List* a, const List* b);
 extern kv_list*
-chfdw_query_settings(Oid serverid, const List* tables, const ch_connection* conn);
+chfdw_query_settings(
+    Oid serverid,
+    const List* tables,
+    const ch_connection* conn,
+    CmdType operation
+);
 
 /* in deparse.c */
 extern void
@@ -560,6 +572,11 @@ extern void
 chfdw_encode_date(DateADT date, char* buf);
 extern void
 chfdw_encode_time(TimeADT time, char* buf);
+
+static inline bool
+is_nonnull_const(const void* node) {
+    return IsA(node, Const) && !((const Const*)node)->constisnull;
+}
 
 extern bool
 chfdw_is_shippable(

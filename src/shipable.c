@@ -237,7 +237,7 @@ chfdw_is_shippable(
             case CF_DATE_PART: {
                 Expr* unit = (Expr*)linitial(((FuncExpr*)node)->args);
 
-                if (!IsA(unit, Const) || ((Const*)unit)->constisnull) {
+                if (!is_nonnull_const(unit)) {
                     return false;
                 }
             } break;
@@ -266,7 +266,7 @@ chfdw_is_shippable(
                 }
                 /* We allow positive third argument > 0. */
                 Expr* start = (Expr*)list_nth(args, 2);
-                if (!IsA(start, Const) || ((Const*)start)->constisnull ||
+                if (!is_nonnull_const(start) ||
                     DatumGetInt32(((Const*)start)->constvalue) <= 0) {
                     return false;
                 }
@@ -275,20 +275,13 @@ chfdw_is_shippable(
             case CF_TO_CHAR: {
                 /* format must be a constant with exact CH translation */
                 Expr* fmt = (Expr*)list_nth(((FuncExpr*)node)->args, 1);
-                Const* fmt_const;
-                char* pgfmt;
-                bool ok;
 
-                if (!IsA(fmt, Const)) {
-                    return false;
-                }
-                fmt_const = (Const*)fmt;
-                if (fmt_const->constisnull) {
+                if (!is_nonnull_const(fmt)) {
                     return false;
                 }
 
-                pgfmt = TextDatumGetCString(fmt_const->constvalue);
-                ok    = chfdw_translate_to_char_format(pgfmt, NULL);
+                char* pgfmt = TextDatumGetCString(((Const*)fmt)->constvalue);
+                bool ok     = chfdw_translate_to_char_format(pgfmt, NULL);
                 pfree(pgfmt);
                 if (!ok) {
                     return false;
@@ -297,16 +290,11 @@ chfdw_is_shippable(
             case CF_ENCODE: {
                 Expr* fmt = (Expr*)list_nth(((FuncExpr*)node)->args, 1);
 
-                if (!IsA(fmt, Const)) {
+                if (!is_nonnull_const(fmt)) {
                     return false;
                 }
 
-                Const* fmt_const = (Const*)fmt;
-                if (fmt_const->constisnull) {
-                    return false;
-                }
-
-                char* format = TextDatumGetCString(fmt_const->constvalue);
+                char* format = TextDatumGetCString(((Const*)fmt)->constvalue);
                 bool ok      = pg_strcasecmp(format, "hex") == 0 ||
                                pg_strcasecmp(format, "base64") == 0 ||
                                pg_strcasecmp(format, "base64url") == 0;
@@ -318,16 +306,11 @@ chfdw_is_shippable(
             case CF_DIGEST: {
                 Expr* algorithm = (Expr*)list_nth(((FuncExpr*)node)->args, 1);
 
-                if (!IsA(algorithm, Const)) {
+                if (!is_nonnull_const(algorithm)) {
                     return false;
                 }
 
-                Const* algorithm_const = (Const*)algorithm;
-                if (algorithm_const->constisnull) {
-                    return false;
-                }
-
-                char* name = TextDatumGetCString(algorithm_const->constvalue);
+                char* name = TextDatumGetCString(((Const*)algorithm)->constvalue);
                 bool ok    = chfdw_digest_func_name(name) != NULL;
                 pfree(name);
                 if (!ok) {
@@ -355,7 +338,7 @@ chfdw_is_shippable(
                 if ((list_length(fn->args) >= flags_idx + 1)) {
                     arg = (Expr*)list_nth(((FuncExpr*)node)->args, flags_idx);
 
-                    if (!IsA(arg, Const) || ((Const*)arg)->constisnull) {
+                    if (!is_nonnull_const(arg)) {
                         /* No support for a dynamic value here. */
                         return false;
                     }
@@ -369,7 +352,7 @@ chfdw_is_shippable(
                 }
 
                 arg = (Expr*)list_nth(((FuncExpr*)node)->args, 1);
-                if (!IsA(arg, Const) || ((Const*)arg)->constisnull) {
+                if (!is_nonnull_const(arg)) {
                     /* No support for a dynamic value here. */
                     return false;
                 }
@@ -388,8 +371,6 @@ chfdw_is_shippable(
                  * CF_REGEX_ICASE_MATCH, and CF_REGEX_ICASE_NO_MATCH.
                  */
             } break;
-            case CF_REGR_AGG:
-                return chfdw_version_ge(chfdw_get_server_version(fpinfo->user), 26, 9);
             default:
                 break;
             }

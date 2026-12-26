@@ -1,0 +1,97 @@
+name: 🧼 Sanitizers CI
+on:
+  workflow_call:
+    inputs:
+      pg:
+        type: string
+        required: true
+        description: JSON list of Postgres major versions
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 🧼 Assertions, ASan, UBSan 🐘 ${{ matrix.pg }}
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ${{ fromJSON(inputs.pg) }}
+    env:
+      PGUSER: postgres
+      PGPORT: 55432
+    steps:
+      - name: Checkout the Repository
+        uses: actions/checkout@v7
+        with: { submodules: recursive }
+      - name: Install Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bison flex pkg-config \
+            libreadline-dev zlib1g-dev libssl-dev libicu-dev libcurl4-openssl-dev \
+            uuid-dev liblz4-dev libzstd-dev libre2-dev pgxnclient
+      - name: Set Up the Environment
+        env:
+          PG: ${{ matrix.pg }}
+        run: |
+          tag=$(dev/sanitizers.sh tag "$PG")
+          {
+            echo "PG_TAG=$tag"
+            echo "PG_PREFIX=$HOME/pgsan"
+            echo "PG_CONFIG=$HOME/pgsan/bin/pg_config"
+            echo "PGDATA=$RUNNER_TEMP/pgdata"
+            echo "SANITIZER_REPORTS=$RUNNER_TEMP/sanitizers"
+            dev/sanitizers.sh env "$RUNNER_TEMP/sanitizers"
+          } >> "$GITHUB_ENV"
+          echo "$HOME/pgsan/bin" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/sanitizers"
+      - name: Restore Postgres ${{ env.PG_TAG }}
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.PG_PREFIX }}
+          key: pgsan-${{ runner.os }}-${{ runner.arch }}-${{ env.PG_TAG }}-${{ hashFiles('dev/sanitizers.sh') }}
+      - name: Build Postgres ${{ env.PG_TAG }}
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: dev/sanitizers.sh build "$PG_TAG" "$PG_PREFIX"
+      - name: Save Postgres ${{ env.PG_TAG }}
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.PG_PREFIX }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Install Extensions
+        env:
+          # Later releases of vector need Postgres 15
+          VECTOR: ${{ matrix.pg == '14' && 'vector=0.8.7' || 'vector' }}
+        run: |
+          pgxn install re2 --nosudo --pg_config "$PG_CONFIG"
+          env MAKEFLAGS=OPTFLAGS= pgxn install "$VECTOR" --nosudo --pg_config "$PG_CONFIG"
+      - name: Start ClickHouse
+        run: sudo .github/ubuntu/clickhouse.sh
+      - name: Start Postgres
+        id: start
+        run: dev/sanitizers.sh start "$PG_PREFIX" "$PGDATA"
+      - name: Build
+        run: make
+      - name: Install
+        run: make install
+      - name: Test
+        id: test
+        run: make installcheck
+      - name: Show Diffs
+        if: failure() && steps.test.outcome == 'failure'
+        run: find . -name regression.diffs -exec cat {} +
+      - name: Check for Reports
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: dev/sanitizers.sh check "$PGDATA" "$SANITIZER_REPORTS"
+      - name: Upload Logs
+        if: failure() && steps.start.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: sanitizers-pg${{ matrix.pg }}
+          path: |
+            regression.diffs
+            results
+            ${{ env.PGDATA }}/server.log
+            ${{ env.SANITIZER_REPORTS }}

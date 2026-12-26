@@ -29,6 +29,27 @@ All notable changes to this project will be documented in this file. It uses the
     for the PR ([#470])!
 *   Added support for ClickHouse [DataLakeCatalog] databases to
     `IMPORT FOREIGN SCHEMA`, including Iceberg REST catalogs ([#408]).
+*   Added support for the ClickHouse `Int512`, `UInt512`, `Decimal512`, and
+    `MultiPoint` data types, `QBit` of `Int8`, and the `QBit` stride argument
+    ([#612]).
+*   Reduced the CPU time spent on each row fetched from ClickHouse by a factor of
+    1.7 to 8, depending on the columns. A scan no longer builds a tuple with
+    every column of the foreign table for each row, and it reads the clock
+    only for `EXPLAIN (ANALYZE)` ([#507]).
+*   The planner now better estimates ClickHouse costs for various query
+    patterns. Previously every remote query had nearly the same cost, a sorted
+    one the lowest, so Postgres often fetched and sorted the rows of a table
+    to group itself instead of pushing down an aggregate. Costs in `EXPLAIN`
+    output have changed ([#510]).
+*   Added the `tls_server_name` option to `CREATE SERVER` and `ALTER SERVER`
+    to set the name sent as TLS Server Name Indication (SNI) and matched
+    against the server certificate, so that `host` can be an IP address or a
+    DNS name that differs from the name on the certificate, such as a private
+    endpoint for a ClickHouse Cloud service. Defaults to the value from
+    `host`. Applies to both drivers, and the `secure` option's `auto` mode
+    uses TLS whenever `tls_server_name` is set. Both drivers now accept an
+    IPv6 address in `host` and `tls_server_name` with or without brackets, as
+    in `[::1]` or `::1` ([#462]).
 
 ### 🐞 Bug Fixes
 
@@ -55,14 +76,97 @@ All notable changes to this project will be documented in this file. It uses the
     ClickHouse. When Postgres rewrites `LEFT JOIN ... IS NULL` as an anti
     join, pg_clickhouse keeps `WHERE` filters after the join so matching
     rows do not appear unmatched ([#494]).
+*   Fixed a crash of the backend when reading a `Map` or an `Array` of
+    `Tuple`s that is itself a field of a `Tuple`, such as a `Map` of `Map`s or
+    a `Nested` inside a `Nested`, and an invalid memory read when inserting a
+    multi-dimensional array into a one-dimensional `Array` column
+    ([#612]).
+*   Fixed a crash of the backend when planning a `regr_*()` aggregate in a
+    subquery of a query on a foreign table ([#566]).
+*   Fixed a crash of the backend on Postgres 14, 15, and 16 when an error
+    followed the parsing of a `port` option, such as a failed connection to a
+    server with that option ([#509]).
+*   `clickhouse_query()`, `clickhouse_perform()`, and
+    `clickhouse_server_version()` now require the `USAGE` privilege on the
+    foreign server they name, in addition to `EXECUTE` on the function. Run
+    `GRANT USAGE ON FOREIGN SERVER` for roles that call them on a server they
+    do not own ([#608]).
+*   Fixed wrong results when a `LATERAL` subquery refers to an outer table in
+    an expression that Postgres computes at the scan of a foreign table, for
+    example on the nullable side of an outer join. The scan read a column of
+    the foreign row in place of the outer value ([#616]).
+*   Fixed ClickHouse syntax errors for `EXISTS` and `IN` subqueries that
+    contain a join. pg_clickhouse now sends the inner join as a subquery
+    ([#626]).
+*   Fixed wrong results from clauses that were dropped or misread when pushed
+    down. `FETCH FIRST ... WITH TIES`, a `NULL` or negative `LIMIT` or
+    `OFFSET`, window frames with `EXCLUDE`, and filters on a window function
+    in a subquery, such as `WHERE rn <= 1`, now run in Postgres ([#610]).
 *   Fixed a potential symbol conflict with postgres_fdw ([#489]).
+*   Fixed the planner cost of a pushed-down `LIMIT`, which was negative. It
+    made Postgres re-run a ClickHouse subquery such as
+    `x IN (SELECT ... ORDER BY ... LIMIT n)` for every row of the outer query
+    ([#506]).
+*   Fixed `unexpected eof` errors from the binary driver in queries where
+    Postgres left the result of a ClickHouse query unread for more than five
+    minutes, for example while building a hash table for a join or holding a
+    cursor open. pg_clickhouse now sends `send_timeout 86400` with its
+    built-in settings ([#508]).
+*   Fixed joins in ClickHouse that returned rows although a `WHERE` condition
+    without a column of the joined tables, such as `current_user = 'x'` or a
+    boolean parameter, was false. Affects Postgres 17 and later ([#565]).
+*   Fixed a crash of the backend when planning a query that groups and sorts
+    by a `COALESCE()` with a cast to `text` inside, such as `coalesce(a::text,
+    'none')` ([#567]).
+*   Fixed ClickHouse errors when pushing down `array_fill()`. ClickHouse now
+    receives a single constant, non-null length. Postgres evaluates other
+    cases locally ([#623]).
+*   Fixed silent `NULL` results when Postgres runs ClickHouse-only aggregates
+    such as `uniq()` and `quantile()` locally with no rows or only `NULL`
+    inputs. These cases now raise a pushdown error ([#622]).
+*   Fixed crash on window function over an aggregate with no `GROUP BY`,
+    executing locally instead ([#625]).
+*   Fixed an `unexpected expression in subquery output` error for a `FULL JOIN`
+    with a filtered input on Postgres 16 and later. Thanks to Shichao Jin for
+    the PR ([#629])!
+*   Fixed the `http` driver keeping ClickHouse version 0.0.0 for the life of a
+    connection after a failed version lookup, which turned off pushdown and
+    broke reads of `JSON` columns. A failed lookup is now retried, and a
+    `default_format` setting of the ClickHouse user no longer makes the lookup
+    fail. Thanks to Rami Abdelrazzaq for the fix ([#630])!
+*   Fixed incorrect results when Postgres pushed string functions down to
+    ClickHouse. `lower()` and `upper()` now only change ASCII under `C`/`POSIX`
+    collations. Functions such as `length()` and `substring()` count characters
+    correctly in non-UTF-8 databases. `ltrim()`, `rtrim()`, and `btrim()`
+    no longer split UTF-8 characters ([#624]).
+*   Fixed `AT TIME ZONE` errors in ClickHouse for offsets and abbreviations
+    such as `UTC+3`, `-05:00`, and `PST`. Use fixed offset year-round for
+    `CET`, `EET`, `MET`, and `WET`, as in Postgres. Handle conversions in
+    Postgres when the time zone can vary by row or has no ClickHouse
+    equivalent ([#632]).
+*   When ClickHouse closes an idle connection, the `binary` driver now
+    reconnects instead of failing with `Broken pipe` ([#631]).
+*   Fixed ClickHouse errors when pushing down `concat_ws()`,
+    `array_to_string()`, `split_part()`, `string_to_array()`, and
+    `string_agg()` with a separator that is not a constant or is `NULL`.
+    Postgres now evaluates these locally ([#633]).
+*   `INSERT` into a foreign table no longer sends the built-in settings, such
+    as `join_use_nulls 1` and `final 1`. ClickHouse applied them to the
+    materialized views of the table, which could fail the `INSERT` after
+    storing its rows, or change the rows a view stored ([#601]).
+*   Fixed date and timestamp arithmetic with a computed interval, such as
+    `date + n * interval '1 day'`, which added 86400 days per `n`, and errors
+    for intervals with months in expressions such as `n * interval '1 month'`.
+    Postgres now evaluates these expressions, as well as comparisons with an
+    interval constant that has months or a fraction of a second ([#571]).
+*   Fixed the `http` driver cutting each setting off at about 500 bytes, which
+    could silently change the results of a query ([#520]).
 *   Fixed the pushdown of `concat_ws()`, which returned NULL when any value
     was NULL instead of skipping NULL values as Postgres does. It now pushes
-    down as `concatWithSeparatorIgnoreNulls()` to ClickHouse 26.12 and later
-    when the separator is a constant, and otherwise as a `concat()` expression
-    that filters out the NULLs. A non-constant separator, which ClickHouse
-    rejected, and a `VARIADIC ARRAY[...]` argument, which returned wrong
-    results, now also push down correctly ([#445]).
+    down as `concatWithSeparatorIgnoreNulls()` to ClickHouse 26.12 and later,
+    and as a `concat()` expression that filters out the NULLs to earlier
+    versions. A `VARIADIC ARRAY[...]` argument, which returned wrong results,
+    now also pushes down correctly ([#445]).
 
 ### 🚀 Distribution
 
@@ -87,6 +191,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#477 Run more text and rounding functions in ClickHouse"
   [#479]: https://github.com/ClickHouse/pg_clickhouse/pull/479
     "ClickHouse/pg_clickhouse#479 Run more math, text, and encoding functions in ClickHouse"
+  [#507]: https://github.com/ClickHouse/pg_clickhouse/pull/507
+    "ClickHouse/pg_clickhouse#507 Fetch rows without forming a heap tuple or reading the clock"
   [#483]: https://github.com/ClickHouse/pg_clickhouse/pull/483
     "ClickHouse/pg_clickhouse#483 Fix date subtraction in ClickHouse"
   [#478]: https://github.com/ClickHouse/pg_clickhouse/pull/478
@@ -95,8 +201,58 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#347 Fix pushdown of EXISTS and NOT EXISTS"
   [#494]: https://github.com/ClickHouse/pg_clickhouse/pull/494
     "ClickHouse/pg_clickhouse#494 Split SEMI and ANTI join pushdown"
+  [#612]: https://github.com/ClickHouse/pg_clickhouse/pull/612
+    "ClickHouse/pg_clickhouse#612 Update pg-clickhouse-c for the fixes of nested containers"
+  [#566]: https://github.com/ClickHouse/pg_clickhouse/pull/566
+    "ClickHouse/pg_clickhouse#566 Fix a crash with regr_*() aggregates in a subquery"
+  [#509]: https://github.com/ClickHouse/pg_clickhouse/pull/509
+    "ClickHouse/pg_clickhouse#509 Restore PostgreSQL error handling after parsing a port"
+  [#608]: https://github.com/ClickHouse/pg_clickhouse/pull/608
+    "ClickHouse/pg_clickhouse#608 Require USAGE on the foreign server in clickhouse_query() and friends"
+  [#616]: https://github.com/ClickHouse/pg_clickhouse/pull/616
+    "ClickHouse/pg_clickhouse#616 Parameterize foreign scans that have lateral references"
+  [#626]: https://github.com/ClickHouse/pg_clickhouse/pull/626
+    "ClickHouse/pg_clickhouse#626 Push down semi joins over a join as a subquery"
+  [#610]: https://github.com/ClickHouse/pg_clickhouse/pull/610
+    "ClickHouse/pg_clickhouse#610 Keep in Postgres the LIMIT and window clauses that ClickHouse reads differently"
   [#489]: https://github.com/ClickHouse/pg_clickhouse/pull/489
     "ClickHouse/pg_clickhouse#489 Rename is_foreign_param to avoid symbol clash with postgres_fdw (segfault)"
+  [#506]: https://github.com/ClickHouse/pg_clickhouse/pull/506
+    "ClickHouse/pg_clickhouse#506 Fix the negative cost of the LIMIT pushdown path"
+  [#508]: https://github.com/ClickHouse/pg_clickhouse/pull/508
+    "ClickHouse/pg_clickhouse#508 Send long send_timeout with the built-in settings"
+  [#510]: https://github.com/ClickHouse/pg_clickhouse/pull/510
+    "ClickHouse/pg_clickhouse#510 Estimate the cost of a remote query from its rows"
+  [#565]: https://github.com/ClickHouse/pg_clickhouse/pull/565
+    "ClickHouse/pg_clickhouse#565 Apply conditions without table columns to joins in ClickHouse"
+  [#567]: https://github.com/ClickHouse/pg_clickhouse/pull/567
+    "ClickHouse/pg_clickhouse#567 Fix a crash when grouping and sorting by COALESCE over a cast to text"
+  [#462]: https://github.com/ClickHouse/pg_clickhouse/pull/462
+    "ClickHouse/pg_clickhouse#462 Add tls_server_name option for SNI independent of host"
+  [#623]: https://github.com/ClickHouse/pg_clickhouse/pull/623
+    "ClickHouse/pg_clickhouse#623 Prevent incorrect array_fill pushdown with non-constants or multi-dimensional arrays"
+  [#622]: https://github.com/ClickHouse/pg_clickhouse/pull/622
+    "ClickHouse/pg_clickhouse#622 Have clickhouse_noop raise error instead of return NULL"
+  [#629]: https://github.com/ClickHouse/pg_clickhouse/issues/629
+    "ClickHouse/pg_clickhouse#629 Find the columns of a filtered FULL JOIN input by table and column"
+  [#625]: https://github.com/ClickHouse/pg_clickhouse/pull/625
+    "ClickHouse/pg_clickhouse#625 Don't crash on a window function over an aggregate with no GROUP BY"
+  [#630]: https://github.com/ClickHouse/pg_clickhouse/issues/630
+    "ClickHouse/pg_clickhouse#630 Don't cache a failed http server version lookup"
+  [#624]: https://github.com/ClickHouse/pg_clickhouse/pull/624
+    "ClickHouse/pg_clickhouse#624 Account for collation and encoding in string function pushdown"
+  [#632]: https://github.com/ClickHouse/pg_clickhouse/pull/632
+    "ClickHouse/pg_clickhouse#632 Fix AT TIME ZONE with UTC offsets and abbreviations"
+  [#631]: https://github.com/ClickHouse/pg_clickhouse/pull/631
+    "ClickHouse/pg_clickhouse#631 Reconnect after ClickHouse closes an idle connection"
+  [#633]: https://github.com/ClickHouse/pg_clickhouse/pull/633
+    "ClickHouse/pg_clickhouse#633 Fix pushdown where ClickHouse only accepts constants"
+  [#601]: https://github.com/ClickHouse/pg_clickhouse/issues/601
+    "ClickHouse/pg_clickhouse#601 INSERT sends the built-in SELECT settings, and ClickHouse applies them to materialized views"
+  [#571]: https://github.com/ClickHouse/pg_clickhouse/issues/571
+    "ClickHouse/pg_clickhouse#571 date + n * interval '1 day' adds 86400 days per n"
+  [#520]: https://github.com/ClickHouse/pg_clickhouse/issues/520
+    "ClickHouse/pg_clickhouse#520 The http driver cuts every setting at about 500 bytes"
 
 ## [v0.11.1] — 2026-11-09
 

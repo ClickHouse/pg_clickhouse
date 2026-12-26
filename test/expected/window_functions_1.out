@@ -387,5 +387,17 @@ DETAIL:  Remote Query: SELECT entity_id, amount, cume_dist() OVER (ORDER BY amou
  lead_300  | 2026-03-05 08:00:00+00 |    250 |     250 |           0
 (5 rows)
 
+                       QUERY PLAN                        
+---------------------------------------------------------
+ WindowAgg (actual rows=1.00 loops=1)
+   Output: sum((count(*))) OVER w1
+   Window: w1 AS ()
+   Storage: Memory  Maximum Storage: 17kB
+   ->  Foreign Scan (actual rows=1.00 loops=1)
+         Output: (count(*))
+         Relations: Aggregate on (events)
+         Remote SQL: SELECT count(*) FROM wf_test.events
+(8 rows)
+
 NOTICE:  drop cascades to foreign table wf_bin.events
 NOTICE:  drop cascades to foreign table wf_http.events

@@ -452,18 +452,18 @@ FDW options: (database 'import_test', table_name 'tuples', engine 'MergeTree')
 CALL clickhouse_perform('import_admin', 'CREATE TABLE import_test_2.custom_option (a Int64) ENGINE = MergeTree ORDER BY (a)');
 IMPORT FOREIGN SCHEMA "import_test_2" FROM SERVER import_loopback INTO clickhouse;
 EXPLAIN VERBOSE SELECT * FROM clickhouse.custom_option;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
- Foreign Scan on clickhouse.custom_option  (cost=10.00..20.00 rows=1000 width=8)
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
+ Foreign Scan on clickhouse.custom_option  (cost=1.00..21.10 rows=1000 width=8)
    Output: a
    Remote SQL: SELECT a FROM import_test_2.custom_option
 (3 rows)
 
 ALTER FOREIGN TABLE clickhouse.custom_option OPTIONS (DROP database);
 EXPLAIN VERBOSE SELECT * FROM clickhouse.custom_option;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
- Foreign Scan on clickhouse.custom_option  (cost=10.00..20.00 rows=1000 width=8)
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
+ Foreign Scan on clickhouse.custom_option  (cost=1.00..21.10 rows=1000 width=8)
    Output: a
    Remote SQL: SELECT a FROM import_test.custom_option
 (3 rows)
@@ -475,13 +475,13 @@ CALL clickhouse_perform('import_admin', $$
         -- Min values
         -128, -32768, -2147483648, -9223372036854775808,
         0, 0, 0, 0,
-        1.175494351e-38, 2.2250738585072014e-308
+        toFloat32(1.175494351e-38), 2.2250738585072014e-308
     ),
     (
         -- Max values
         127, 32767, 2147483647, 9223372036854775807,
         255, 65535, 4294967295, 18446744073709551615,
-        3.402823466e+38, 1.7976931348623158e+308
+        toFloat32(3.402823466e+38), 1.7976931348623158e+308
     )
 $$);
 SELECT * FROM clickhouse_query('import_admin', $$

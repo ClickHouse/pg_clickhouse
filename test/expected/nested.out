@@ -83,6 +83,67 @@ SELECT visit_id FROM nest_http.visits WHERE "goals.serial"[1] = 1;
         1
 (1 row)
 
+/****************************************************************************/
+-- A Map or an Array of Tuples as a field of a Tuple, which is also what a Map
+-- of Maps and a Nested inside a Nested are on the wire.
+CALL clickhouse_perform('nested_admin', $$
+    CREATE TABLE nested_test.containers (
+        id  Int32,
+        mm  Map(String, Map(String, Int32)),
+        mat Map(String, Array(Tuple(Int32, String))),
+        atm Array(Tuple(Int32, Map(String, Int32))),
+        tat Tuple(Int32, Array(Tuple(Int32, String)))
+    ) ENGINE = MergeTree ORDER BY id
+$$);
+CALL clickhouse_perform('nested_admin', $$
+    INSERT INTO nested_test.containers VALUES
+        (1, {'o': {'i': 1}}, {'k': [(1, 'x'), (2, 'y')]}, [(1, {'a': 1}), (2, {})], (7, [(5, 'five')])),
+        (2, {}, {}, [], (0, []))
+$$);
+CREATE FOREIGN TABLE nest_bin.containers (id int, mm text[], mat text[], atm text[], tat text)
+    SERVER binary_nested_loopback OPTIONS (table_name 'containers');
+CREATE FOREIGN TABLE nest_http.containers (id int, mm text[], mat text[], atm text[], tat text)
+    SERVER http_nested_loopback OPTIONS (table_name 'containers');
+SELECT * FROM nest_bin.containers ORDER BY id;
+ id |             mm              |                    mat                    |                 atm                  |         tat          
+----+-----------------------------+-------------------------------------------+--------------------------------------+----------------------
+  1 | {"(o,\"{\"\"(i,1)\"\"}\")"} | {"(k,\"{\"\"(1,x)\"\",\"\"(2,y)\"\"}\")"} | {"(1,\"{\"\"(a,1)\"\"}\")","(2,{})"} | (7,"{""(5,five)""}")
+  2 | {}                          | {}                                        | {}                                   | (0,{})
+(2 rows)
+
+SELECT * FROM nest_http.containers ORDER BY id;
+ id |             mm              |                    mat                    |                 atm                  |         tat          
+----+-----------------------------+-------------------------------------------+--------------------------------------+----------------------
+  1 | {"(o,\"{\"\"(i,1)\"\"}\")"} | {"(k,\"{\"\"(1,x)\"\",\"\"(2,y)\"\"}\")"} | {"(1,\"{\"\"(a,1)\"\"}\")","(2,{})"} | (7,"{""(5,five)""}")
+  2 | {}                          | {}                                        | {}                                   | (0,{})
+(2 rows)
+
+-- A multi-dimensional array does not fit a one-dimensional column.
+CALL clickhouse_perform('nested_admin', $$
+    CREATE TABLE nested_test.arrays (id Int32, ai Array(Int32), astr Array(String))
+    ENGINE = MergeTree ORDER BY id
+$$);
+CREATE FOREIGN TABLE nest_bin.arrays (id int, ai int[], astr text[])
+    SERVER binary_nested_loopback OPTIONS (table_name 'arrays');
+CREATE FOREIGN TABLE nest_http.arrays (id int, ai int[], astr text[])
+    SERVER http_nested_loopback OPTIONS (table_name 'arrays');
+INSERT INTO nest_bin.arrays VALUES (1, '{1,2}', '{a,b}');
+INSERT INTO nest_bin.arrays VALUES (2, '{}', ARRAY[['a', 'b'], ['c', 'd']]);
+ERROR:  pg_clickhouse: cannot encode anyarray into ClickHouse Array(String) (column "astr")
+INSERT INTO nest_bin.arrays VALUES (3, ARRAY[[1, 2], [3, 4]], '{}');
+ERROR:  pg_clickhouse: cannot encode anyarray into ClickHouse Array(Int32) (column "ai")
+INSERT INTO nest_http.arrays VALUES (4, '{}', ARRAY[['a', 'b'], ['c', 'd']]);
+ERROR:  pg_clickhouse: cannot encode anyarray into ClickHouse Array(String) (column "astr")
+SELECT * FROM nest_bin.arrays ORDER BY id;
+ id |  ai   | astr  
+----+-------+-------
+  1 | {1,2} | {a,b}
+(1 row)
+
+-- Keep IMPORT FOREIGN SCHEMA below from colliding with these tables.
+DROP FOREIGN TABLE nest_bin.containers, nest_http.containers, nest_bin.arrays, nest_http.arrays;
+CALL clickhouse_perform('nested_admin', 'DROP TABLE nested_test.containers');
+CALL clickhouse_perform('nested_admin', 'DROP TABLE nested_test.arrays');
 \set ECHO errors
 /****************************************************************************/
 -- Recreate everything with flatten_nested=0

@@ -1,0 +1,17 @@
+-- Differential test: every query below runs twice, on ClickHouse through
+-- foreign tables and on local copies of the same rows, and the two results are
+-- compared. The foreign tables must behave like Postgres tables, so the status
+-- of a query should be "same".
+--
+-- "DIFFERENT" means that the rows differ, "ERROR" that the query fails on the
+-- foreign tables only. The queries that have such a status today name the
+-- issue that describes the difference. When you fix one, its status becomes
+-- "same": update the expected output and remove the issue from the list. A
+-- query that changes from "same" to anything else is a regression.
+--
+-- To add a case, add a line to differential.queries: a name, the issue if it
+-- is a known difference, the query, and the settings to run it with, if any.
+--
+-- The setup of the tables and of the comparison is not echoed.
+\unset ECHO
+SKIP: The differential test requires ClickHouse 26.9 or higher

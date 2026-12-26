@@ -367,6 +367,88 @@ SELECT count(*) FROM tz_bin.dates WHERE current_date - date(ts) > 0;
      1
 (1 row)
 
+-- Check that ClickHouse uses PostgreSQL's offsets for UTC+3, PST, and CET.
+SET session timezone = 'UTC';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT to_char(utc_ts AT TIME ZONE 'UTC+3', 'HH24:MI') AS posix,
+       to_char(utc_ts AT TIME ZONE '-05:30', 'HH24:MI') AS iso,
+       to_char(utc_ts AT TIME ZONE 'pst', 'HH24:MI') AS pst,
+       to_char(utc_ts AT TIME ZONE 'CET', 'HH24:MI') AS cet,
+       to_char(utc_ts AT TIME ZONE 'europe/berlin', 'HH24:MI') AS berlin,
+       (utc_ts AT TIME ZONE '-05:00')::date AS d,
+       (utc_ts AT TIME ZONE 'UTC') AT TIME ZONE 'UTC+3' AS r
+  FROM tz_bin.ts GROUP BY utc_ts ORDER BY utc_ts;
+                                                                                                                                                                                                                                    QUERY PLAN                                                                                                                                                                                                                                    
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan
+   Output: (to_char((utc_ts AT TIME ZONE 'UTC+3'::text), 'HH24:MI'::text)), (to_char((utc_ts AT TIME ZONE '-05:30'::text), 'HH24:MI'::text)), (to_char((utc_ts AT TIME ZONE 'pst'::text), 'HH24:MI'::text)), (to_char((utc_ts AT TIME ZONE 'CET'::text), 'HH24:MI'::text)), (to_char((utc_ts AT TIME ZONE 'europe/berlin'::text), 'HH24:MI'::text)), (((utc_ts AT TIME ZONE '-05:00'::text))::date), (((utc_ts AT TIME ZONE 'UTC'::text) AT TIME ZONE 'UTC+3'::text)), utc_ts
+   Relations: Aggregate on (ts)
+   Remote SQL: SELECT formatDateTime(utc_ts, '%H:%i', 'Fixed/UTC-03:00:00'), formatDateTime(utc_ts, '%H:%i', 'Fixed/UTC+05:30:00'), formatDateTime(utc_ts, '%H:%i', 'Fixed/UTC-08:00:00'), formatDateTime(utc_ts, '%H:%i', 'Fixed/UTC+01:00:00'), formatDateTime(utc_ts, '%H:%i', 'Europe/Berlin'), toDate32(utc_ts, 'Fixed/UTC+05:00:00'), toDateTime64(toString(utc_ts, 'UTC'), 6, 'Fixed/UTC-03:00:00'), utc_ts FROM tz_test.ts GROUP BY utc_ts ORDER BY utc_ts ASC NULLS LAST
+(4 rows)
+
+SELECT to_char(utc_ts AT TIME ZONE 'UTC+3', 'HH24:MI') AS posix,
+       to_char(utc_ts AT TIME ZONE '-05:30', 'HH24:MI') AS iso,
+       to_char(utc_ts AT TIME ZONE 'pst', 'HH24:MI') AS pst,
+       to_char(utc_ts AT TIME ZONE 'CET', 'HH24:MI') AS cet,
+       to_char(utc_ts AT TIME ZONE 'europe/berlin', 'HH24:MI') AS berlin,
+       (utc_ts AT TIME ZONE '-05:00')::date AS d,
+       (utc_ts AT TIME ZONE 'UTC') AT TIME ZONE 'UTC+3' AS r
+  FROM tz_bin.ts GROUP BY utc_ts ORDER BY utc_ts;
+ posix |  iso  |  pst  |  cet  | berlin |     d      |           r            
+-------+-------+-------+-------+--------+------------+------------------------
+ 07:00 | 15:30 | 02:00 | 11:00 | 11:00  | 2020-01-01 | 2020-01-01 13:00:00+00
+ 07:00 | 15:30 | 02:00 | 11:00 | 12:00  | 2020-04-01 | 2020-04-01 13:00:00+00
+ 07:00 | 15:30 | 02:00 | 11:00 | 12:00  | 2020-07-01 | 2020-07-01 13:00:00+00
+ 07:00 | 15:30 | 02:00 | 11:00 | 12:00  | 2020-10-01 | 2020-10-01 13:00:00+00
+(4 rows)
+
+SELECT id FROM tz_bin.ts WHERE date_part('hour', utc_ts AT TIME ZONE 'UTC+3') = 7 ORDER BY id;
+ id 
+----
+  0
+  1
+  2
+  3
+(4 rows)
+
+SELECT id FROM tz_http.ts WHERE date_part('hour', utc_ts AT TIME ZONE 'UTC+3') = 7 ORDER BY id;
+ id 
+----
+  0
+  1
+  2
+  3
+(4 rows)
+
+-- Check that PostgreSQL handles zones unsupported by ClickHouse and zones computed per row.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM tz_bin.ts
+ WHERE date_part('hour', utc_ts AT TIME ZONE 'MSK') = 13
+   AND date_part('minute', utc_ts AT TIME ZONE '+00:10') = 50
+   AND date_part('hour', utc_ts AT TIME ZONE 'FOO5BAR,M3.2.0,M11.1.0') = 6
+   AND date_part('hour', utc_ts AT TIME ZONE left('UTC' || id, 3)) = 10;
+                                                                                                                                                                                                                    QUERY PLAN                                                                                                                                                                                                                    
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan on tz_bin.ts
+   Output: id
+   Filter: ((date_part('hour'::text, (ts.utc_ts AT TIME ZONE 'MSK'::text)) = '13'::double precision) AND (date_part('minute'::text, (ts.utc_ts AT TIME ZONE '+00:10'::text)) = '50'::double precision) AND (date_part('hour'::text, (ts.utc_ts AT TIME ZONE 'FOO5BAR,M3.2.0,M11.1.0'::text)) = '6'::double precision) AND (date_part('hour'::text, (ts.utc_ts AT TIME ZONE "left"(('UTC'::text || (ts.id)::text), 3))) = '10'::double precision))
+   Remote SQL: SELECT id, utc_ts FROM tz_test.ts
+(4 rows)
+
+SELECT id FROM tz_bin.ts
+ WHERE date_part('hour', utc_ts AT TIME ZONE 'MSK') = 13
+   AND date_part('minute', utc_ts AT TIME ZONE '+00:10') = 50
+   AND date_part('hour', utc_ts AT TIME ZONE 'FOO5BAR,M3.2.0,M11.1.0') = 6
+   AND date_part('hour', utc_ts AT TIME ZONE left('UTC' || id, 3)) = 10;
+ id 
+----
+  1
+  2
+  3
+(3 rows)
+
+SELECT id FROM tz_bin.ts WHERE date_part('hour', utc_ts AT TIME ZONE 'bogus') = 1;
+ERROR:  time zone "bogus" not recognized
 -- Clean up.
 DROP USER MAPPING FOR CURRENT_USER SERVER tz_bin_svr;
 DROP SERVER tz_bin_svr CASCADE;

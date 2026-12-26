@@ -9,6 +9,7 @@
 #include "catalog/pg_type.h"
 #include "commands/defrem.h"
 #include "commands/extension.h"
+#include "mb/pg_wchar.h"
 #include "parser/parse_func.h"
 #include "strings.h"
 #include "utils/builtins.h"
@@ -54,6 +55,13 @@
 
 #define STR_STARTS_WITH(str, sub) strncmp(str, sub, strlen(sub)) == 0
 #define STR_EQUAL(a, b) strcmp(a, b) == 0
+
+#define CHAR_FUNC(name) (GetDatabaseEncoding() == PG_UTF8 ? name "UTF8" : name)
+
+inline static bool
+chars_countable(void) {
+    return GetDatabaseEncoding() == PG_UTF8 || pg_database_encoding_max_length() == 1;
+}
 
 static HTAB* custom_objects_cache = NULL;
 static HTAB* custom_columns_cache = NULL;
@@ -326,23 +334,19 @@ lookup_builtin_func(Oid funcid, builtin_func_def* def) {
         return true;
     case F_STRPOS:
     case F_POSITION_TEXT_TEXT:
-        def->ch_name = "positionUTF8";
-        return true;
+        def->ch_name = CHAR_FUNC("position");
+        return chars_countable();
         /* PG strpos counts code points, CH position counts bytes */
     case F_LOWER_TEXT:
-        def->ch_name = "lowerUTF8";
-        return true;
-        /* PG lower(text) is locale-aware on code points */
     case F_UPPER_TEXT:
-        def->ch_name = "upperUTF8";
+        /* deparseFuncExpr picks name by collation */
         return true;
-        /* PG upper(text) is locale-aware on code points */
     case F_SUBSTR_TEXT_INT4_INT4:
     case F_SUBSTR_TEXT_INT4:
     case F_SUBSTRING_TEXT_INT4_INT4:
     case F_SUBSTRING_TEXT_INT4:
-        def->ch_name = "substringUTF8";
-        return true;
+        def->ch_name = CHAR_FUNC("substring");
+        return chars_countable();
         /* PG substring(text, ...) counts code points */
     case F_SUBSTR_BYTEA_INT4_INT4:
     case F_SUBSTR_BYTEA_INT4:
@@ -354,12 +358,12 @@ lookup_builtin_func(Oid funcid, builtin_func_def* def) {
         def->ch_name = "position";
         return true;
     case F_LEFT:
-        def->ch_name = "leftUTF8";
-        return true;
+        def->ch_name = CHAR_FUNC("left");
+        return chars_countable();
     case F_RIGHT:
         def->cf_type = CF_RIGHT;
         def->ch_name = "\1";
-        return true;
+        return chars_countable();
     case F_CRC32:
         def->ch_name = "CRC32";
         return true;
@@ -443,14 +447,14 @@ lookup_builtin_func(Oid funcid, builtin_func_def* def) {
         def->ch_name = "replaceAll";
         return true;
     case F_REVERSE_TEXT:
-        def->ch_name = "reverseUTF8";
-        return true;
+        def->ch_name = CHAR_FUNC("reverse");
+        return chars_countable();
         /* reverse code points, not bytes */
     case F_LENGTH_TEXT:
     case F_CHAR_LENGTH_TEXT:
     case F_CHARACTER_LENGTH_TEXT:
-        def->ch_name = "lengthUTF8";
-        return true;
+        def->ch_name = CHAR_FUNC("length");
+        return chars_countable();
         /* PG length(text) counts code points, CH length() counts */
         /* bytes */
     case F_OCTET_LENGTH_TEXT:
@@ -870,8 +874,9 @@ chfdw_check_for_custom_function(Oid funcid) {
                     return NULL;
                 }
             } else if (STR_EQUAL(extname, "fuzzystrmatch")) {
-                if (STR_EQUAL(proname, "levenshtein") && procform->pronargs == 2) {
-                    strcpy(entry->custom_name, "editDistanceUTF8");
+                if (STR_EQUAL(proname, "levenshtein") && procform->pronargs == 2 &&
+                    chars_countable()) {
+                    strcpy(entry->custom_name, CHAR_FUNC("editDistance"));
                 } else if (!(STR_EQUAL(proname, "soundex"))) {
                     ReleaseSysCache(proctup);
                     pfree(extname);

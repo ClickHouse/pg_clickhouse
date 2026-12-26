@@ -51,6 +51,7 @@ static const ChFdwOption clickhouse_fdw_options[] = {
     { "host",                    ForeignServerRelationId },
     { "secure",                  ForeignServerRelationId },
     { "min_tls_version",         ForeignServerRelationId },
+    { "tls_server_name",         ForeignServerRelationId },
     { "port",                    ForeignServerRelationId },
     { "dbname",                  ForeignServerRelationId },
     { "user",                    UserMappingRelationId   },
@@ -244,9 +245,11 @@ parse_port(DefElem* def) {
     }
     return port;
 #else
+    int32 port;
+
     PG_TRY();
     {
-        int32 port = pg_strtoint32(defGetString(def));
+        port = pg_strtoint32(defGetString(def));
         if (port < 1 || port > 65535) {
             ereport(
                 ERROR,
@@ -254,7 +257,6 @@ parse_port(DefElem* def) {
                 errmsg("%s must be an integer between 1 and 65535", def->defname)
             );
         }
-        return port;
     }
     PG_CATCH();
     {
@@ -266,6 +268,8 @@ parse_port(DefElem* def) {
         );
     }
     PG_END_TRY();
+
+    return port;
 #endif
 }
 
@@ -351,6 +355,7 @@ chfdw_extract_options(
     chc_compression* compression,
     tls_mode* tls,
     tls_version* min_tls_version,
+    char** tls_server_name,
     pgch_encoding_check* encoding_check
 ) {
     ListCell* lc;
@@ -386,6 +391,8 @@ chfdw_extract_options(
         } else if (min_tls_version && strcmp(def->defname, "min_tls_version") == 0) {
             /* invalid values rejected by the validator; ignore here */
             parse_min_tls_version(defGetString(def), min_tls_version);
+        } else if (tls_server_name && strcmp(def->defname, "tls_server_name") == 0) {
+            *tls_server_name = defGetString(def);
         }
     }
 }

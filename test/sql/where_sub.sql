@@ -117,6 +117,25 @@ SELECT id FROM where_sub.orders
  WHERE order_id IS NULL AND coalesce(num, 0) = 0
  ORDER BY id;
 
+-- A join on the right of a semi join cannot be written in ClickHouse, so
+-- the inner join is sent as a subquery with named columns.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM where_sub.orders
+ WHERE EXISTS (
+     SELECT 1 FROM where_sub.lines a JOIN where_sub.lines b
+         ON a.order_id = b.order_id AND a.num < b.num
+      WHERE a.order_id = id
+ )
+ ORDER BY id;
+
+SELECT id FROM where_sub.orders
+ WHERE EXISTS (
+     SELECT 1 FROM where_sub.lines a JOIN where_sub.lines b
+         ON a.order_id = b.order_id AND a.num < b.num
+      WHERE a.order_id = id
+ )
+ ORDER BY id;
+
 CALL clickhouse_perform('where_sub_admin', 'DROP DATABASE where_sub_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER where_sub_loopback;
 DROP SERVER where_sub_loopback CASCADE;

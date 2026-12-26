@@ -1,0 +1,5 @@
+# Leaving PG_TRY body without PG_END_TRY leaves PG_exception_stack pointing at dead stack frame
+set output diag
+let sigsetjmp hasCondition(hasDescendant(callExpr(callee(functionDecl(hasName("__sigsetjmp"))))))
+let innerloop stmt(anyOf(forStmt(), whileStmt(), doStmt(), switchStmt()), hasAncestor(ifStmt(sigsetjmp)))
+match ifStmt(sigsetjmp, hasThen(forEachDescendant(stmt(anyOf(returnStmt(), breakStmt(unless(hasAncestor(innerloop))), continueStmt(unless(hasAncestor(innerloop))))).bind("exit"))))

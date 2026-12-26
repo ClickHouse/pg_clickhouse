@@ -102,6 +102,18 @@ deparse_checks.sql
 ------------|--------------------
  23+        | deparse_checks.out
 
+direct_query_functions.out
+--------------------------
+
+ Postgres | File
+----------|----------------------------
+ 14-19    | direct_query_functions.out
+
+ ClickHouse | File
+------------|------------------------------
+ 24+        | direct_query_functions.out
+ 23         | docs_offload_partition_1.out
+
 docs_offload_partition.sql
 --------------------------
 
@@ -127,6 +139,15 @@ engines.sql
 ------------|-------------
  23+        | engines.out
 
+encoding.sql
+------------
+
+ Postgres Encoding | File
+-------------------|---------------------
+ UTF8              | encoding.out
+ SQL_ASCII         | encoding_1.out
+ other             | encoding_2.out (test aborts)
+
 functions.sql
 -------------
 
@@ -139,13 +160,12 @@ functions.sql
 
  ClickHouse | File
 ------------|-----------------
- 26.3+      | functions.out
- 25.8       | functions_4.out
- 25.3       | functions_5.out
- 24.8       | functions_6.out
- 24.3       | functions_7.out
- 23.8       | functions_8.out
- 23.3       | functions_9.out
+ 25.8+      | functions.out
+ 25.3       | functions_4.out
+ 24.8       | functions_5.out
+ 24.3       | functions_6.out
+ 23.8       | functions_7.out
+ 23.3       | functions_8.out
 
 hashing.sql
 -----------
@@ -213,9 +233,8 @@ import_schema.sql
 
  ClickHouse | File
 ------------|---------------------
- 26.7+      | import_schema.out
- 23.6-26.6  | import_schema_2.out
- 23.3       | import_schema_3.out
+ 23.6+      | import_schema.out
+ 23.3       | import_schema_2.out
 
 interval.sql
 ------------
@@ -414,7 +433,8 @@ window_functions.sql
 
  Postgres | File
 ----------|------------------------
- 14-19    | window_functions.out
+ 18-19    | window_functions.out
+ 14-17    | window_functions_6.out
 
  ClickHouse | File
 ------------|----------------------------

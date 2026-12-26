@@ -113,8 +113,8 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM where_sub.orders
  WHERE EXISTS (SELECT * FROM where_sub.lines WHERE order_id = id AND where_sub.ne(num, id))
  ORDER BY id;
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
  Sort
    Output: orders.id
    Sort Key: orders.id
@@ -124,12 +124,12 @@ SELECT id FROM where_sub.orders
          Join Filter: where_sub.ne(lines.num, orders.id)
          ->  Foreign Scan on where_sub.orders
                Output: orders.id, orders.date, orders.class
-               Remote SQL: SELECT id FROM where_sub_test.orders ORDER BY id ASC NULLS LAST
+               Remote SQL: SELECT id FROM where_sub_test.orders
          ->  Hash
                Output: lines.order_id, lines.num
                ->  Foreign Scan on where_sub.lines
                      Output: lines.order_id, lines.num
-                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines ORDER BY order_id ASC NULLS LAST
+                     Remote SQL: SELECT order_id, num FROM where_sub_test.lines
 (15 rows)
 
 SELECT id FROM where_sub.orders
@@ -174,6 +174,37 @@ SELECT id FROM where_sub.orders
 ----
   3
 (1 row)
+
+-- A join on the right of a semi join cannot be written in ClickHouse, so
+-- the inner join is sent as a subquery with named columns.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM where_sub.orders
+ WHERE EXISTS (
+     SELECT 1 FROM where_sub.lines a JOIN where_sub.lines b
+         ON a.order_id = b.order_id AND a.num < b.num
+      WHERE a.order_id = id
+ )
+ ORDER BY id;
+                                                                                                                                                  QUERY PLAN                                                                                                                                                  
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan
+   Output: orders.id
+   Relations: (orders) LEFT SEMI JOIN ((lines a) INNER JOIN (lines b))
+   Remote SQL: SELECT r1.id FROM  where_sub_test.orders r1 LEFT SEMI JOIN (SELECT r2.order_id, r3.order_id FROM  where_sub_test.lines r2 ALL INNER JOIN where_sub_test.lines r3 ON (((r2.order_id = r3.order_id))) WHERE ((r2.num < r3.num))) s5(c1, c2) ON (((r1.id = s5.c1))) ORDER BY r1.id ASC NULLS LAST
+(4 rows)
+
+SELECT id FROM where_sub.orders
+ WHERE EXISTS (
+     SELECT 1 FROM where_sub.lines a JOIN where_sub.lines b
+         ON a.order_id = b.order_id AND a.num < b.num
+      WHERE a.order_id = id
+ )
+ ORDER BY id;
+ id 
+----
+  1
+  4
+(2 rows)
 
 CALL clickhouse_perform('where_sub_admin', 'DROP DATABASE where_sub_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER where_sub_loopback;

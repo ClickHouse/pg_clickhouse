@@ -290,8 +290,8 @@ Now query the table:
  ```pgsql
  EXPLAIN select count(*) from taxi.trips;
                     QUERY PLAN
- -------------------------------------------------
-  Foreign Scan  (cost=1.00..-0.90 rows=1 width=8)
+ ------------------------------------------------
+  Foreign Scan  (cost=1.20..1.22 rows=1 width=8)
     Relations: Aggregate on (trips)
  (2 rows)
  ```
@@ -607,7 +607,7 @@ table.
         ORDER BY total DESC;
                                   QUERY PLAN
     -----------------------------------------------------------------------
-     Foreign Scan  (cost=1.00..5.10 rows=1000 width=40)
+     Foreign Scan  (cost=1.30..1.60 rows=15 width=40)
        Relations: Aggregate on ((trips) INNER JOIN (taxi_zone_dictionary))
     (2 rows)
     Time: 2.012 ms

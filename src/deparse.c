@@ -28,6 +28,7 @@
 #include "common/string.h"
 #include "fmgr.h"
 #include "lib/stringinfo.h"
+#include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/nodes.h"
@@ -36,6 +37,7 @@
 #include "optimizer/tlist.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
+#include "parser/scansup.h"
 #include "regex/regex.h"
 #include "utils/array.h"
 #include "utils/arrayaccess.h"
@@ -45,6 +47,7 @@
 #include "utils/datetime.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/pg_locale.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
 #include "utils/typcache.h"
@@ -95,6 +98,12 @@ typedef struct deparse_expr_cxt {
     bool interval_op;
     bool array_as_tuple; /* determines array output format */
     bool no_sort_parens; /* determines sort group clause format */
+
+    /*
+     * Preserve NULL in a CoerceViaIO argument to COALESCE when another
+     * argument follows.
+     */
+    bool nullable_cast;
 
     /*
      * True while the expression being deparsed only qualifies rows (as in a
@@ -742,6 +751,24 @@ op_expr_never_null(OpExpr* op, foreign_glob_cxt* glob_cxt) {
 }
 
 /*
+ * ClickHouse's arrayWithConstant takes a single non-null length.
+ * Read it from a constant dimensions array such as ARRAY[2].
+ */
+static bool
+array_fill_length(Expr* dims, int32* length) {
+    if (!is_nonnull_const(dims)) {
+        return false;
+    }
+
+    ArrayType* a = DatumGetArrayTypeP(((Const*)dims)->constvalue);
+    if (ARR_NDIM(a) != 1 || ARR_DIMS(a)[0] != 1 || ARR_HASNULL(a)) {
+        return false;
+    }
+    *length = *(int32*)ARR_DATA_PTR(a);
+    return true;
+}
+
+/*
  * What is known at plan time about NULL elements in a ScalarArrayOpExpr's
  * right-hand array.
  */
@@ -906,17 +933,145 @@ is_numeric_text(Datum d) {
     return numeric;
 }
 
-/* Datetime +/- interval Param, which deparseIntervalOp splits into parts */
+/* Datetime +/- interval, which deparseIntervalOp handles */
 static bool
-is_interval_param_op(OpExpr* oe) {
-    if (list_length(oe->args) != 2 || !IsA(lsecond(oe->args), Param) ||
-        ((Param*)lsecond(oe->args))->paramkind == PARAM_MULTIEXPR) {
-        return false;
-    }
-
+is_datetime_interval_op(OpExpr* oe) {
     CustomObjectDef* cdef = chfdw_check_for_custom_operator(oe->opno, NULL);
+
     return cdef && (cdef->cf_type == CF_DATETIME_PL_INTERVAL ||
                     cdef->cf_type == CF_DATETIME_MI_INTERVAL);
+}
+
+/* deparseConst sends an interval as whole seconds, which cannot hold months */
+static bool
+is_whole_seconds(Const* c) {
+    if (c->constisnull) {
+        return true;
+    }
+
+    Interval* span = DatumGetIntervalP(c->constvalue);
+    return span->month == 0 && span->time % USECS_PER_SEC == 0;
+}
+
+/*
+ * Most string-handling functions to pushdown determined by CHAR_FUNC in
+ * custom_types.c, but since C collation in UTF8 encoded database still uses
+ * ASCII case conversion, handling uppercase and lowercase functions is a bit
+ * more complicated, so we do it here.
+ */
+static const char*
+case_func(FuncExpr* fe) {
+    bool lower = fe->funcid == F_LOWER_TEXT;
+    if (!OidIsValid(fe->inputcollid)) {
+        return NULL;
+    }
+#if PG_VERSION_NUM >= 180000
+    if (pg_newlocale_from_collation(fe->inputcollid)->ctype_is_c) {
+#else
+    if (lc_ctype_is_c(fe->inputcollid)) {
+#endif
+        return lower ? "lower" : "upper";
+    }
+    if (GetDatabaseEncoding() == PG_UTF8) {
+        return lower ? "lowerUTF8" : "upperUTF8";
+    }
+    return NULL;
+}
+
+/*
+ * ClickHouse's trim functions work only with bytes, so we map trim functions
+ * to ClickHouse RE2 functions in order to preserve UTF-8 character semantics.
+ * But not all characters can be handled this way. This function thus returns
+ * the characters to be trimmed in fe, escaped for RE2 character class, only if
+ * it's a constant string that only contains UTF-8 characters.
+ */
+static char*
+trim_set(FuncExpr* fe) {
+    Node* arg = lsecond(fe->args);
+    if (!is_nonnull_const(arg)) {
+        return NULL;
+    }
+    char* chars = TextDatumGetCString(((Const*)arg)->constvalue);
+    /* RE2 reads pattern as UTF-8 */
+    if (*chars == '\0' || (GetDatabaseEncoding() != PG_UTF8 && !pg_is_ascii(chars))) {
+        return NULL;
+    }
+
+    StringInfoData set;
+    initStringInfo(&set);
+    for (const char* c = chars; *c; c++) {
+        if (strchr("\\[]^-", *c)) {
+            appendStringInfoChar(&set, '\\');
+        }
+        appendStringInfoChar(&set, *c);
+    }
+
+    return set.data;
+}
+
+/*
+ * Send fixed offsets to match PostgreSQL. UTC+3 means three hours west
+ * of UTC, and CET means one hour east of UTC year-round.
+ * Return NULL to let PostgreSQL handle conversion locally.
+ */
+static char*
+ch_zone_name(Expr* zone) {
+    if (!is_nonnull_const(zone)) {
+        return NULL;
+    }
+
+    /* PostgreSQL checks abbreviations before time zone names */
+    char* name = TextDatumGetCString(((Const*)zone)->constvalue);
+    char* abbr = downcase_truncate_identifier(name, strlen(name), false);
+    int type;
+    int offset;
+    pg_tz* tz;
+#if PG_VERSION_NUM >= 160000
+    DateTimeErrorExtra extra;
+    if (DecodeTimezoneAbbrev(0, abbr, &type, &offset, &tz, &extra) != 0) {
+        return NULL;
+    }
+#else
+    type = DecodeTimezoneAbbrev(0, abbr, &offset, &tz);
+#endif
+
+    long gmtoff = offset;
+    if (type == DYNTZ) {
+        /*
+         * Abbreviations like MSK have changed offsets over time, which
+         * ClickHouse doesn't support.
+         */
+        return NULL;
+    }
+    if (type != TZ && type != DTZ) {
+        tz = pg_tzset(name);
+        if (!tz) {
+            return NULL;
+        }
+        if (!pg_get_timezone_offset(tz, &gmtoff)) {
+            /*
+             * Return names like Europe/Berlin when offsets vary by date.
+             * Skip names with digits to avoid sending POSIX rules to ClickHouse.
+             */
+            const char* tzname = pg_get_timezone_name(tz);
+            return strpbrk(tzname, "0123456789") ? NULL : pstrdup(tzname);
+        }
+    }
+
+    if (gmtoff == 0) {
+        return pstrdup("UTC");
+    }
+    /* ClickHouse accepts offsets from -14 to +14 hours in 15-minute steps */
+    long minutes = labs(gmtoff) / SECS_PER_MINUTE;
+    if (gmtoff % (15 * SECS_PER_MINUTE) != 0 || minutes > 14 * MINS_PER_HOUR) {
+        return NULL;
+    }
+    return psprintf(
+        "Fixed/UTC%c%02ld:%02ld:00",
+        gmtoff < 0 ? '-' : '+',
+        minutes / MINS_PER_HOUR,
+        minutes % MINS_PER_HOUR
+    );
 }
 
 /*
@@ -977,6 +1132,11 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         }
     } break;
     case T_Const:
+        /* is_datetime_interval_op ships any interval constant */
+        if (((Const*)node)->consttype == INTERVALOID &&
+            !is_whole_seconds((Const*)node)) {
+            return false;
+        }
         break;
     case T_Param: {
         Param* p = (Param*)node;
@@ -998,7 +1158,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             return false;
         }
 
-        /* is_interval_param_op ships interval params, others stay local */
+        /* is_datetime_interval_op ships interval params, others stay local */
         if (p->paramtype == INTERVALOID) {
             return false;
         }
@@ -1019,7 +1179,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             ListCell* lc;
             foreach (lc, ar->refupperindexpr) {
                 Const* key = lfirst(lc);
-                if (!IsA(key, Const) || key->consttype != TEXTOID || key->constisnull) {
+                if (!is_nonnull_const(key) || key->consttype != TEXTOID) {
                     return false;
                 }
 
@@ -1062,6 +1222,43 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             return false;
         }
 
+        switch (fe->funcid) {
+        case F_LOWER_TEXT:
+        case F_UPPER_TEXT:
+            if (!case_func(fe)) {
+                return false;
+            }
+            break;
+        case F_BTRIM_TEXT_TEXT:
+        case F_LTRIM_TEXT_TEXT:
+        case F_RTRIM_TEXT_TEXT:
+            if (!trim_set(fe)) {
+                return false;
+            }
+            break;
+        case F_TIMEZONE_TEXT_TIMESTAMP:
+        case F_TIMEZONE_TEXT_TIMESTAMPTZ:
+            if (!ch_zone_name(linitial(fe->args))) {
+                return false;
+            }
+            break;
+        /* ClickHouse requires constant separators */
+        case F_CONCAT_WS:
+            if (!is_nonnull_const(linitial(fe->args))) {
+                return false;
+            }
+            break;
+        case F_ARRAY_TO_STRING_ANYARRAY_TEXT:
+        case F_STRING_TO_ARRAY_TEXT_TEXT:
+        case F_SPLIT_PART:
+            if (!is_nonnull_const(lsecond(fe->args))) {
+                return false;
+            }
+            break;
+        default:
+            break;
+        }
+
         /*
          * jsonb?_extract_path_text / jsonb?_extract_path are always
          * presented by the planner in variadic form: two args where
@@ -1071,8 +1268,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         if (cdef && (cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
                      cdef->cf_type == CF_JSON_EXTRACT_PATH)) {
             if (list_length(fe->args) != 2 || !IsA(linitial(fe->args), Var) ||
-                !IsA(lsecond(fe->args), Const) ||
-                ((Const*)lsecond(fe->args))->constisnull) {
+                !is_nonnull_const(lsecond(fe->args))) {
                 return false;
             }
 
@@ -1096,14 +1292,21 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
          * but empty arrays return NULL rather than zero.
          */
         if (cdef && cdef->cf_type == CF_ARRAY_LENGTH) {
-            if (list_length(fe->args) != 2 || !IsA(lsecond(fe->args), Const)) {
+            if (list_length(fe->args) != 2) {
                 return false;
             }
 
             Const* dimension = (Const*)lsecond(fe->args);
-            if (dimension->constisnull || DatumGetInt32(dimension->constvalue) != 1) {
+            if (!is_nonnull_const(dimension) ||
+                DatumGetInt32(dimension->constvalue) != 1) {
                 return false;
             }
+        }
+
+        int32 fill_length;
+        if (cdef && cdef->cf_type == CF_ARRAY_FILL &&
+            !array_fill_length(lsecond(fe->args), &fill_length)) {
+            return false;
         }
 
         /*
@@ -1166,8 +1369,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
          */
         if (cdef && (cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
                      cdef->cf_type == CF_JSON_EXTRACT_PATH)) {
-            if (list_length(oe->args) != 2 || !IsA(lsecond(oe->args), Const) ||
-                ((Const*)lsecond(oe->args))->constisnull) {
+            if (list_length(oe->args) != 2 || !is_nonnull_const(lsecond(oe->args))) {
                 return false;
             }
 
@@ -1195,7 +1397,33 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             break;
         }
 
-        if (is_interval_param_op(oe)) {
+        if (is_datetime_interval_op(oe)) {
+            Node* span = lsecond(oe->args);
+
+            /*
+             * deparseIntervalOp writes a constant or a parameter with its
+             * units. A column has a ClickHouse Interval type, and a cast from
+             * text names its unit. ClickHouse would read the number that any
+             * other expression gives as days for a date, so keep it local.
+             */
+            switch (nodeTag(span)) {
+            case T_Const:
+                break;
+            case T_Param:
+                if (((Param*)span)->paramkind == PARAM_MULTIEXPR) {
+                    return false;
+                }
+                break;
+            case T_Var:
+            case T_CoerceViaIO:
+                if (!foreign_expr_walker(span, glob_cxt, EXPR_CTX_EXACT)) {
+                    return false;
+                }
+                break;
+            default:
+                return false;
+            }
+
             if (!foreign_expr_walker(linitial(oe->args), glob_cxt, EXPR_CTX_EXACT)) {
                 return false;
             }
@@ -1321,7 +1549,8 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         check_type = false;
     } break;
     case T_Aggref: {
-        Aggref* agg = (Aggref*)node;
+        Aggref* agg           = (Aggref*)node;
+        CustomObjectDef* cdef = NULL;
         ListCell* lc;
 
         /*
@@ -1341,8 +1570,24 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
 
         /* As usual, it must be shippable. */
         if (!chfdw_is_shippable(
-                node, agg->aggfnoid, ProcedureRelationId, fpinfo, NULL
+                node, agg->aggfnoid, ProcedureRelationId, fpinfo, &cdef
             )) {
+            return false;
+        }
+
+        /*
+         * The regr_*() aggregates need ClickHouse 26.9. Ask for the version
+         * with the user mapping of the relation: fpinfo->user is not set for
+         * an aggregate inside a subquery of a base relation.
+         */
+        if (cdef != NULL && cdef->cf_type == CF_REGR_AGG &&
+            !server_version_ge(glob_cxt->root, glob_cxt->foreignrel, 26, 9)) {
+            return false;
+        }
+
+        /* ClickHouse requires constant separator */
+        if (agg->aggfnoid == F_STRING_AGG_TEXT_TEXT &&
+            !is_nonnull_const(lsecond_node(TargetEntry, agg->args)->expr)) {
             return false;
         }
 
@@ -1405,7 +1650,8 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         }
     } break;
     case T_WindowFunc: {
-        WindowFunc* wfunc = (WindowFunc*)node;
+        WindowFunc* wfunc     = (WindowFunc*)node;
+        CustomObjectDef* cdef = NULL;
 
         /* Not safe to pushdown when not in upper relation context */
         if (!IS_UPPER_REL(glob_cxt->foreignrel)) {
@@ -1414,8 +1660,20 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
 
         /* The window function must be shippable */
         if (!chfdw_is_shippable(
-                node, wfunc->winfnoid, ProcedureRelationId, fpinfo, NULL
+                node, wfunc->winfnoid, ProcedureRelationId, fpinfo, &cdef
             )) {
+            return false;
+        }
+
+        /* The regr_*() aggregates need ClickHouse 26.9 */
+        if (cdef != NULL && cdef->cf_type == CF_REGR_AGG &&
+            !server_version_ge(glob_cxt->root, glob_cxt->foreignrel, 26, 9)) {
+            return false;
+        }
+
+        /* ClickHouse requires constant separator */
+        if (wfunc->winfnoid == F_STRING_AGG_TEXT_TEXT &&
+            !is_nonnull_const(lsecond(wfunc->args))) {
             return false;
         }
 
@@ -2126,6 +2384,12 @@ chfdw_deparse_select_stmt_for_rel(
     context.fpinfo         = fpinfo;
 
     /*
+     * Qualify column names in subqueries so ClickHouse doesn't mistake
+     * a column in WHERE for a SELECT alias.
+     */
+    context.has_inlined_subplan = is_subquery;
+
+    /*
      * For upper relations, the WHERE clause is built from the remote
      * conditions of the underlying scan relation; otherwise, we can use the
      * supplied list of remote conditions directly.
@@ -2502,11 +2766,19 @@ static void
 deparseSubqueryTargetList(deparse_expr_cxt* context) {
     StringInfo buf         = context->buf;
     RelOptInfo* foreignrel = context->foreignrel;
+    bool name_columns;
     bool first;
     ListCell* lc;
 
     /* Should only be called in these cases. */
     Assert(IS_SIMPLE_REL(foreignrel) || IS_JOIN_REL(foreignrel));
+
+    /*
+     * ClickHouse accepts a column alias list after a subquery from 26.3, and
+     * deparseRangeTblRef() appends one then. Before that, name the columns in
+     * the select list.
+     */
+    name_columns = !server_version_ge(context->root, foreignrel, 26, 3);
 
     first = true;
     foreach (lc, foreignrel->reltarget->exprs) {
@@ -2519,6 +2791,15 @@ deparseSubqueryTargetList(deparse_expr_cxt* context) {
         first = false;
 
         deparseExpr((Expr*)node, context);
+
+        if (name_columns) {
+            appendStringInfo(
+                buf,
+                " AS %s%d",
+                SUBQUERY_COL_ALIAS_PREFIX,
+                foreach_current_index(lc) + 1
+            );
+        }
     }
 
     /* Don't generate bad syntax if no expressions */
@@ -2780,10 +3061,11 @@ deparseRangeTblRef(
         /*
          * Append the column aliases if needed. Note that the subquery emits
          * expressions specified in the relation's reltarget (see
-         * deparseSubqueryTargetList).
+         * deparseSubqueryTargetList). Before ClickHouse 26.3 the subquery
+         * names the columns itself.
          */
         ncols = list_length(foreignrel->reltarget->exprs);
-        if (ncols > 0) {
+        if (ncols > 0 && server_version_ge(root, foreignrel, 26, 3)) {
             int i;
 
             appendStringInfoChar(buf, '(');
@@ -2972,7 +3254,7 @@ chfdw_remote_table_name(Oid relid, char** db, char** table) {
     *db    = "default";
     *table = NULL;
     chfdw_extract_options(
-        server->options, NULL, NULL, NULL, db, NULL, NULL, NULL, NULL, NULL, NULL
+        server->options, NULL, NULL, NULL, db, NULL, NULL, NULL, NULL, NULL, NULL, NULL
     );
 
     /* Use value of FDW options if any, instead of the name of object itself. */
@@ -4560,7 +4842,7 @@ appendTimeZoneArg(Expr* arg, Expr* zone, deparse_expr_cxt* context) {
 
     if (zone) {
         appendStringInfoString(context->buf, ", ");
-        deparseExpr(zone, context);
+        deparseStringLiteral(context->buf, ch_zone_name(zone));
     } else if (type == TIMESTAMPOID || type == TIMESTAMPTZOID) {
         appendStringInfo(context->buf, ", %s", QUOTED_TZ);
     }
@@ -4599,7 +4881,7 @@ appendWallClock(Expr* arg, Expr* zone, deparse_expr_cxt* context) {
     }
     appendStringInfoString(buf, ", ");
     if (zone) {
-        deparseExpr(zone, context);
+        deparseStringLiteral(buf, ch_zone_name(zone));
     } else {
         appendStringInfoString(buf, QUOTED_TZ);
     }
@@ -4644,6 +4926,35 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
         deparseExpr((Expr*)linitial(node->args), context);
         appendStringInfo(buf, ", 6, %s)", QUOTED_TZ);
         return;
+    case F_LOWER_TEXT:
+    case F_UPPER_TEXT:
+        appendStringInfo(buf, "%s(", case_func(node));
+        deparseExpr((Expr*)linitial(node->args), context);
+        appendStringInfoChar(buf, ')');
+        return;
+    case F_BTRIM_TEXT_TEXT:
+    case F_LTRIM_TEXT_TEXT:
+    case F_RTRIM_TEXT_TEXT: {
+        char* set  = trim_set(node);
+        bool left  = node->funcid != F_RTRIM_TEXT_TEXT;
+        bool right = node->funcid != F_LTRIM_TEXT_TEXT;
+
+        /* RE2 matches two anchored patterns faster than their alternation */
+        appendStringInfoString(buf, right ? "replaceRegexpOne(" : "");
+        appendStringInfoString(buf, left ? "replaceRegexpOne(" : "");
+        deparseExpr((Expr*)linitial(node->args), context);
+        if (left) {
+            appendStringInfoString(buf, ", ");
+            deparseStringLiteral(buf, psprintf("\\A[%s]+", set));
+            appendStringInfoString(buf, ", '')");
+        }
+        if (right) {
+            appendStringInfoString(buf, ", ");
+            deparseStringLiteral(buf, psprintf("[%s]+\\z", set));
+            appendStringInfoString(buf, ", '')");
+        }
+        return;
+    }
     default:
         break;
     }
@@ -4833,7 +5144,7 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
             appendWallClock(source, wall_zone, context);
             appendStringInfoString(buf, ", 6, ");
             if (to_tz) {
-                deparseExpr(zone, context);
+                deparseStringLiteral(buf, ch_zone_name(zone));
             } else {
                 appendStringInfoString(buf, QUOTED_TZ);
             }
@@ -4957,7 +5268,9 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
         }
         case CF_RIGHT:
             /* ClickHouse before 25.1 returns whole string for negative constant */
-            appendStringInfoString(buf, "rightUTF8(");
+            appendStringInfoString(
+                buf, GetDatabaseEncoding() == PG_UTF8 ? "rightUTF8(" : "right("
+            );
             deparseExpr(linitial(node->args), context);
             appendStringInfoString(buf, ", materialize(");
             deparseExpr(lsecond(node->args), context);
@@ -5018,22 +5331,22 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
             /*
              * ClickHouse concat_ws() returns NULL when any value is NULL,
              * but Postgres skips NULL values. ClickHouse 26.12 and later
-             * provide concatWithSeparatorIgnoreNulls(), which skips them
-             * but requires a constant separator.
+             * provide concatWithSeparatorIgnoreNulls(), which skips them.
              *
-             * Otherwise filter them out: prefix each value with the
-             * separator, turn a NULL result into '', then strip the leading
-             * separator. A NULL separator still returns NULL, because
-             * length(NULL) is NULL.
+             * For earlier versions filter them out: prefix each value with
+             * the separator, turn a NULL result into '', then strip the
+             * leading separator.
              *
              *   substring(concat(ifNull(concat(sep, v1), ''), ...),
              *             length(sep) + 1)
+             *
+             * foreign_expr_walker() only allows a non-NULL constant
+             * separator.
              */
             Expr* sep     = (Expr*)linitial(node->args);
             List* values  = list_copy_tail(node->args, 1);
             bool no_value = true;
             bool ignore_nulls =
-                IsA(sep, Const) &&
                 server_version_ge(context->root, context->scanrel, 26, 12);
             ListCell* lc;
 
@@ -5086,14 +5399,19 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
             appendStringInfoString(buf, ") + 1)");
             return;
         }
-        case CF_ARRAY_FILL:
-            /* arrayWithConstant(n, val): swap args */
-            appendStringInfoChar(buf, '(');
-            deparseExpr((Expr*)list_nth(node->args, 1), context);
-            appendStringInfoString(buf, ", ");
+        case CF_ARRAY_FILL: {
+            int32 length;
+
+            if (!array_fill_length(lsecond(node->args), &length)) {
+                elog(
+                    ERROR, "array_fill pushdown requires one constant non-null length"
+                );
+            }
+            appendStringInfo(buf, "(%d, ", length);
             deparseExpr((Expr*)linitial(node->args), context);
             appendStringInfoChar(buf, ')');
             return;
+        }
         case CF_TO_CHAR: {
             /*
              * formatDateTime(ts, '<translated fmt>'). Shippability
@@ -7024,6 +7342,10 @@ deparseGroupingFunc(GroupingFunc* node, deparse_expr_cxt* context) {
 static void
 deparseCoerceViaIO(CoerceViaIO* node, deparse_expr_cxt* context) {
     StringInfo buf = context->buf;
+    bool nullable  = context->nullable_cast;
+
+    /* For this node only, not for the casts inside its argument */
+    context->nullable_cast = false;
 
     if (node->resulttype == INTERVALOID) {
         deparseExpr(node->arg, context);
@@ -7032,13 +7354,13 @@ deparseCoerceViaIO(CoerceViaIO* node, deparse_expr_cxt* context) {
         deparseExpr(node->arg, context);
         appendStringInfoString(buf, " AS ");
 
-        if (node->resultcollid == 1) {
+        if (nullable) {
             appendStringInfoString(buf, "Nullable(");
         }
 
         appendStringInfoString(buf, deparse_type_name(node->resulttype, -1));
 
-        if (node->resultcollid == 1) {
+        if (nullable) {
             appendStringInfoChar(buf, ')');
         }
 
@@ -7062,19 +7384,17 @@ deparseCoalesceExpr(CoalesceExpr* node, deparse_expr_cxt* context) {
             appendStringInfoString(buf, ", ");
         }
 
-        /* first arg should be nullable */
-        if (IsA(arg, CoerceViaIO)) {
-            CoerceViaIO* vio = (CoerceViaIO*)arg;
-
-            if (arg != llast(node->args)) {
-                vio->resultcollid = 1;
-            } else {
-                vio->resultcollid = InvalidOid;
-            }
-        }
+        /*
+         * A cast through text that is not the last argument should be
+         * nullable. Tell deparseCoerceViaIO through the context: the node
+         * belongs to the planner, which compares it with the members of
+         * equivalence classes, so it must stay as it is.
+         */
+        context->nullable_cast = IsA(arg, CoerceViaIO) && arg != llast(node->args);
 
         first = false;
         deparseExpr(arg, context);
+        context->nullable_cast = false;
     }
     appendStringInfoChar(buf, ')');
 }
@@ -7205,7 +7525,9 @@ appendOrderByClause(List* pathkeys, bool has_final_sort, deparse_expr_cxt* conte
             em_expr = chfdw_find_em_expr_for_rel(pathkey->pk_eclass, baserel);
         }
 
-        Assert(em_expr != NULL);
+        if (em_expr == NULL) {
+            elog(ERROR, "could not find pathkey item to sort");
+        }
 
 #if PG_VERSION_NUM >= 180000
         bool asc = pathkey->pk_cmptype == BTLessStrategyNumber;
@@ -7466,7 +7788,15 @@ get_relation_column_alias_ids(
     /* Get the column alias ID */
     i = 1;
     foreach (lc, foreignrel->reltarget->exprs) {
-        if (equal(lfirst(lc), (Node*)node)) {
+        Node* expr = (Node*)lfirst(lc);
+
+        /*
+         * Compare the table and the column only. A Var above an outer join
+         * has varnullingrels, which a Var in the relation's target does not,
+         * so equal() would not match them.
+         */
+        if (IsA(expr, Var) && ((Var*)expr)->varno == node->varno &&
+            ((Var*)expr)->varattno == node->varattno) {
             *colno = i;
             return;
         }

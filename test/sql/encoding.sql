@@ -85,6 +85,12 @@ ALTER SERVER encoding_http_svr OPTIONS (SET encoding_check 'reMove');
 SELECT * FROM encoding_bin.things ORDER BY id;
 SELECT * FROM encoding_http.things ORDER BY id;
 
+-- Check that ClickHouse counts characters in UTF-8 and bytes in SQL_ASCII.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM encoding_bin.things
+ WHERE length(value) = 3 AND left(value, 1) = 'a' AND right(value, 1) = 'n'
+   AND strpos(value, 'n') = 3 AND lower(name) = 'valid' AND btrim(name, 'vd') = 'ali';
+
 -- Invalid encoding_check.
 ALTER SERVER encoding_bin_svr OPTIONS (SET encoding_check 'nonesuch');
 ALTER SERVER encoding_http_svr OPTIONS (SET encoding_check 'nonesuch');

@@ -131,7 +131,7 @@ INSERT INTO ftcopy VALUES
 EXPLAIN (VERBOSE) SELECT * FROM ftcopy ORDER BY c1;
                                          QUERY PLAN                                          
 ---------------------------------------------------------------------------------------------
- Foreign Scan on public.ftcopy  (cost=1.00..5.50 rows=1000 width=64)
+ Foreign Scan on public.ftcopy  (cost=1.22..21.22 rows=1000 width=64)
    Output: c1, c2, c3, c4, c5, c6
    Remote SQL: SELECT c1, c2, c3, c4, c5, c6 FROM http_test.tcopy ORDER BY c1 ASC NULLS LAST
 (3 rows)
@@ -342,11 +342,11 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT t1.c1, t2.c1 FROM ft2 t1 LEFT JOIN ft1 t2 ON
 (4 rows)
 
 EXPLAIN SELECT DISTINCT t1.c1, t2.c1 FROM ft2 t1 LEFT JOIN ft1 t2 ON (t1.c1 = t2.c1) order by t1.c1 LIMIT 10;
-                           QUERY PLAN                           
-----------------------------------------------------------------
- Limit  (cost=1.00..1.09 rows=10 width=32)
-   ->  Unique  (cost=1.00..10.50 rows=1000 width=32)
-         ->  Foreign Scan  (cost=1.00..5.50 rows=1000 width=32)
+                           QUERY PLAN                            
+-----------------------------------------------------------------
+ Limit  (cost=1.32..2.57 rows=10 width=32)
+   ->  Unique  (cost=1.32..26.32 rows=200 width=32)
+         ->  Foreign Scan  (cost=1.32..21.32 rows=1000 width=32)
                Relations: (ft2 t1) LEFT JOIN (ft1 t2)
 (4 rows)
 
@@ -1051,6 +1051,34 @@ $$);
 
 DROP FUNCTION late_error;
 DROP FOREIGN TABLE late_error;
+/* ===== tls_server_name option tests ===== */
+/* A DNS name is accepted by both drivers; validation does not connect. */
+CREATE SERVER http_sni FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'http_test', driver 'http', host '127.0.0.1',
+            tls_server_name 'svc.clickhouse.cloud');
+DROP SERVER http_sni;
+CREATE SERVER binary_sni FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'http_test', driver 'binary', host '127.0.0.1',
+            tls_server_name 'svc.clickhouse.cloud');
+DROP SERVER binary_sni;
+/* So is an IPv6 address, with or without brackets, as host or name. */
+CREATE SERVER http_sni_ipv6 FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'http_test', driver 'http', host '::1',
+            tls_server_name '[::1]');
+DROP SERVER http_sni_ipv6;
+CREATE SERVER binary_sni_ipv6 FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'http_test', driver 'binary', host '[::1]',
+            tls_server_name '::1');
+DROP SERVER binary_sni_ipv6;
+/* An empty value is accepted and means the same as leaving it unset. */
+CREATE SERVER http_sni_empty FOREIGN DATA WRAPPER clickhouse_fdw
+    OPTIONS(dbname 'http_test', driver 'http', tls_server_name '');
+DROP SERVER http_sni_empty;
+/* It is a server option, not a user mapping option. */
+ALTER USER MAPPING FOR CURRENT_USER SERVER http_loopback
+    OPTIONS(ADD tls_server_name 'svc.clickhouse.cloud');
+ERROR:  invalid option "tls_server_name"
+HINT:  Valid options in this context are: user, password
 DROP USER MAPPING FOR CURRENT_USER SERVER http_loopback_bad;
 DROP USER MAPPING FOR CURRENT_USER SERVER http_loopback2;
 DROP USER MAPPING FOR CURRENT_USER SERVER http_loopback;

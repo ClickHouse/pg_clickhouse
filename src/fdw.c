@@ -8,7 +8,9 @@
 #include "postgres.h"
 
 #include "catalog/pg_class_d.h"
+#include "catalog/pg_foreign_server.h"
 #include "commands/defrem.h"
+#include "executor/instrument.h"
 #include "foreign/fdwapi.h"
 #include "funcapi.h"
 #include "miscadmin.h"
@@ -24,10 +26,12 @@
 #include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
+#include "utils/acl.h"
 #include "utils/lsyscache.h"
 #include "utils/palloc.h"
 #include "utils/partcache.h"
 #include "utils/rel.h"
+#include "utils/selfuncs.h"
 #include "utils/tuplestore.h"
 #if PG_VERSION_NUM >= 160000
 #include "varatt.h"
@@ -52,14 +56,33 @@ PG_MODULE_MAGIC_EXT(.name = "pg_clickhouse", .version = PGCH_VERSION);
 PG_MODULE_MAGIC;
 #endif
 
-/* Default CPU cost to start up a foreign query. */
-#define DEFAULT_FDW_STARTUP_COST 100.0
+/*
+ * Default CPU cost to start up a foreign query. Keep it small: the planner
+ * treats paths with costs within 1% of each other as equal, and then prefers
+ * a sorted local path to a pushed down one. There are no statistics for the
+ * tables, so the estimated row counts and the costs that depend on them are
+ * small too, and a large constant would hide the difference between plans.
+ */
+#define DEFAULT_FDW_STARTUP_COST 1.0
 
 /* Default CPU cost to process 1 row (above and beyond cpu_tuple_cost). */
 #define DEFAULT_FDW_TUPLE_COST 0.01
 
 /* If no remote estimates, assume a sort costs 20% extra */
 #define DEFAULT_FDW_SORT_MULTIPLIER 1.2
+
+/*
+ * Cost for ClickHouse to process one row of a remote query, as a fraction of
+ * cpu_tuple_cost. It is far below the cost of a row that ClickHouse sends to
+ * Postgres (fdw_tuple_cost + cpu_tuple_cost).
+ */
+#define DEFAULT_FDW_REMOTE_ROW_COST_FACTOR 0.01
+
+/*
+ * Number of rows to assume for a ClickHouse table. There are no statistics
+ * for it: see clickhouseAnalyzeForeignTable.
+ */
+#define DEFAULT_FDW_TABLE_ROWS 1000
 
 /*
  * Indexes of FDW-private information stored in fdw_private lists.
@@ -129,7 +152,6 @@ typedef struct ChFdwScanState {
 
     /* working memory contexts */
     MemoryContext batch_cxt; /* context holding current batch of tuples */
-    MemoryContext temp_cxt;  /* context for per-tuple temporary data */
 
     bool is_streaming; /* true when using HTTP streaming */
 } ChFdwScanState;
@@ -304,13 +326,20 @@ clickhouseRecheckForeignScan(ForeignScanState* node, TupleTableSlot* slot);
 /*
  * Helper functions
  */
+static inline Cost
+remote_scan_cost(double rows);
+static inline Cost
+remote_sort_cost(double rows);
 static void
 estimate_path_cost_size(
+    CHFdwRelationInfo* fpinfo,
+    Cost remote_cost,
+    bool blocking,
+    double retrieved_rows,
     double* p_rows,
     int* p_width,
     Cost* p_startup_cost,
-    Cost* p_total_cost,
-    double coef
+    Cost* p_total_cost
 );
 static CHFdwModifyState*
 create_foreign_modify(
@@ -355,7 +384,12 @@ foreign_grouping_ok(PlannerInfo* root, RelOptInfo* grouped_rel, Node* havingQual
 static List*
 get_useful_pathkeys_for_relation(PlannerInfo* root, RelOptInfo* rel);
 static void
-add_paths_with_pathkeys_for_rel(PlannerInfo* root, RelOptInfo* rel, Path* epq_path);
+add_paths_with_pathkeys_for_rel(
+    PlannerInfo* root,
+    RelOptInfo* rel,
+    Path* epq_path,
+    List* restrictlist
+);
 static void
 add_foreign_grouping_paths(
     PlannerInfo* root,
@@ -392,13 +426,37 @@ merge_fdw_options(
 );
 
 /*
+ * Look up the foreign server a SQL function was given by name. The function
+ * connects to it with the caller's user mapping, so the caller needs USAGE on
+ * the server, as dblink requires for a server name.
+ */
+static ForeignServer*
+get_usable_server(const char* servername) {
+    ForeignServer* server = GetForeignServerByName(servername, false);
+    AclResult aclresult;
+
+#if PG_VERSION_NUM >= 160000
+    aclresult = object_aclcheck(
+        ForeignServerRelationId, server->serverid, GetUserId(), ACL_USAGE
+    );
+#else
+    aclresult = pg_foreign_server_aclcheck(server->serverid, GetUserId(), ACL_USAGE);
+#endif
+    if (aclresult != ACLCHECK_OK) {
+        aclcheck_error(aclresult, OBJECT_FOREIGN_SERVER, server->servername);
+    }
+
+    return server;
+}
+
+/*
  * Report the ClickHouse server version for a foreign server as
  * "major.minor.patch", connecting if necessary.
  */
 Datum
 clickhouse_server_version(PG_FUNCTION_ARGS) {
     char* servername      = text_to_cstring(PG_GETARG_TEXT_P(0));
-    ForeignServer* server = GetForeignServerByName(servername, false);
+    ForeignServer* server = get_usable_server(servername);
     UserMapping* user     = GetUserMapping(GetUserId(), server->serverid);
     ch_server_version v   = chfdw_get_server_version(user);
 
@@ -477,7 +535,7 @@ clickhouse_query(PG_FUNCTION_ARGS) {
     MemoryContextSwitchTo(oldcontext);
 
     /* resolve mappings, borrow a cached scan connection to run query */
-    server = GetForeignServerByName(server_name, false);
+    server = get_usable_server(server_name);
     user   = GetUserMapping(GetUserId(), server->serverid);
     sconn  = chfdw_get_scan_connection(user);
 
@@ -557,7 +615,7 @@ clickhouse_perform(PG_FUNCTION_ARGS) {
 
     server_name = text_to_cstring(PG_GETARG_TEXT_P(0));
     sql         = text_to_cstring(PG_GETARG_TEXT_P(1));
-    server      = GetForeignServerByName(server_name, false);
+    server      = get_usable_server(server_name);
     user        = GetUserMapping(GetUserId(), server->serverid);
     sconn       = chfdw_get_scan_connection(user);
 
@@ -572,8 +630,8 @@ clickhouse_perform(PG_FUNCTION_ARGS) {
 /* calculate difference */
 double
 time_diff(struct timeval* prior, struct timeval* latter) {
-    double x = (double)(latter->tv_usec - prior->tv_usec) / 1000.0L +
-               (double)(latter->tv_sec - prior->tv_sec) * 1000.0L;
+    double x = (double)(latter->tv_usec - prior->tv_usec) / 1000.0 +
+               (double)(latter->tv_sec - prior->tv_sec) * 1000.0;
 
     return x;
 }
@@ -595,6 +653,8 @@ clickhouseGetForeignRelSize(
     ListCell* lc;
     RangeTblEntry* rte = planner_rt_fetch(baserel->relid, root);
     char *relname, *refname;
+    double retrieved_rows;
+    int width;
 
     /*
      * We use CHFdwRelationInfo to pass various information to subsequent
@@ -664,17 +724,32 @@ clickhouseGetForeignRelSize(
     cost_qual_eval(&fpinfo->local_conds_cost, fpinfo->local_conds, root);
 
     /*
-     * Set cached relation costs to some negative value, so that we can detect
-     * when they are set to some sensible costs during one (usually the first)
-     * of the calls to estimate_path_cost_size().
+     * There are no statistics for the table, so assume some number of rows
+     * and let Postgres estimate from it, with its default selectivities, how
+     * many rows pass the conditions.
      */
-    fpinfo->rel_startup_cost = -1;
-    fpinfo->rel_total_cost   = -1;
+    if (baserel->tuples < 0) {
+        baserel->tuples = DEFAULT_FDW_TABLE_ROWS;
+    }
+    set_baserel_size_estimates(root, baserel);
 
-    /* Make base scans more expensive than join pushdowns */
-    fpinfo->rows         = baserel->rows;
-    fpinfo->startup_cost = 10.0;
-    fpinfo->total_cost   = 10.0 + baserel->rows * 0.01;
+    /*
+     * ClickHouse reads the table and sends the rows that pass the remote
+     * conditions; Postgres checks the local conditions on those rows.
+     */
+    fpinfo->rel_startup_cost = 0;
+    fpinfo->rel_total_cost   = remote_scan_cost(baserel->tuples);
+    estimate_path_cost_size(
+        fpinfo,
+        fpinfo->rel_total_cost,
+        false,
+        baserel->rows / fpinfo->local_conds_sel,
+        &retrieved_rows,
+        &width,
+        &fpinfo->startup_cost,
+        &fpinfo->total_cost
+    );
+    fpinfo->rows = baserel->rows;
 
     /*
      * Set the name of relation in fpinfo, while we are constructing it here.
@@ -776,7 +851,7 @@ clickhouseGetForeignPaths(PlannerInfo* root, RelOptInfo* baserel, Oid foreigntab
         fpinfo->startup_cost,
         fpinfo->total_cost,
         NULL,
-        NULL,
+        baserel->lateral_relids, /* required_outer, from LATERAL refs */
         NULL,
         NIL
 #if PG_VERSION_NUM >= 170000
@@ -786,7 +861,7 @@ clickhouseGetForeignPaths(PlannerInfo* root, RelOptInfo* baserel, Oid foreigntab
     );
 
     add_path(baserel, (Path*)path);
-    add_paths_with_pathkeys_for_rel(root, baserel, NULL);
+    add_paths_with_pathkeys_for_rel(root, baserel, NULL, NIL);
 }
 
 /*
@@ -1186,15 +1261,13 @@ clickhouseBeginForeignScan(ForeignScanState* node, int eflags) {
     fsstate->settings = chfdw_query_settings(
         fsplan->fs_server,
         (List*)list_nth(fsplan->fdw_private, FdwScanPrivateSettings),
-        &fsstate->scan_conn.gate
+        &fsstate->scan_conn.gate,
+        CMD_SELECT
     );
 
-    /* Create contexts for batches of tuples and per-tuple temp workspace. */
+    /* Create the context for batches of tuples. */
     fsstate->batch_cxt = AllocSetContextCreate(
         estate->es_query_cxt, "pg_clickhouse tuple data", ALLOCSET_DEFAULT_SIZES
-    );
-    fsstate->temp_cxt = AllocSetContextCreate(
-        estate->es_query_cxt, "pg_clickhouse temporary data", ALLOCSET_SMALL_SIZES
     );
 
     /*
@@ -1229,87 +1302,57 @@ clickhouseBeginForeignScan(ForeignScanState* node, int eflags) {
 }
 
 /*
- * Create a tuple from the specified row of the PGresult.
+ * Fill slot directly so PostgreSQL can read values without unpacking a heap
+ * tuple. Build a heap tuple when the plan asks for system columns.
  *
- * rel is the local representation of the foreign table, attinmeta is
- * conversion data for the rel's tupdesc, and retrieved_attrs is an
- * integer list of the table column numbers present in the PGresult.
- * temp_context is a working context that can be reset after each tuple.
+ * PostgreSQL calls IterateForeignScan in a memory context it resets between
+ * rows, freeing any values allocated while fetching a row.
  */
-static HeapTuple
-fetch_tuple(ChFdwScanState* fsstate, TupleDesc tupdesc) {
-    Datum* values;
-    HeapTuple tuple  = NULL;
-    ItemPointer ctid = NULL;
-    MemoryContext oldcontext;
-    bool* nulls;
-
-    oldcontext = MemoryContextSwitchTo(fsstate->temp_cxt);
-
-    /*
-     * Create enough slots for every attribute in the tuple definition
-     * (tupdesc->natts), without regard to how many we'll actually fetch
-     * (fsstate->retrieved_attrs), because we need all the slots to create the
-     * Tuple. Those we don't fetch will simply be zeros.
-     */
-    values = (Datum*)palloc0(tupdesc->natts * sizeof(Datum));
-    nulls  = (bool*)palloc(tupdesc->natts * sizeof(bool));
-
-    /* Initialize to nulls for any columns not present in result */
-    memset(nulls, true, tupdesc->natts * sizeof(bool));
-    ChFdwScanRowContext ctx = {
-        .tupdesc         = tupdesc,
+static void
+fetch_row_into_slot(
+    ChFdwScanState* fsstate,
+    TupleTableSlot* slot,
+    bool need_heap_tuple
+) {
+    cursor_fetch_row_method fetch_fn = fsstate->scan_conn.gate.methods->fetch_row;
+    ChFdwScanRowContext ctx          = {
+        .tupdesc         = fsstate->tupdesc,
         .retrieved_attrs = fsstate->retrieved_attrs,
         .attinmeta       = fsstate->attinmeta,
         .cursor          = fsstate->ch_cursor,
-        .values          = values,
-        .nulls           = nulls,
+        .values          = slot->tts_values,
+        .nulls           = slot->tts_isnull,
     };
 
-    /* In both cases (binary and non binary), NULL means end of tuples. */
-    {
-        cursor_fetch_row_method fetch_fn = fsstate->scan_conn.gate.methods->fetch_row;
-
-        if (fsstate->is_streaming) {
-            Assert(fsstate->scan_conn.gate.methods->streaming_fetch_row != NULL);
-            fetch_fn = fsstate->scan_conn.gate.methods->streaming_fetch_row;
-        }
-
-        if (fetch_fn(&ctx) == NULL) {
-            MemoryContextSwitchTo(oldcontext);
-            MemoryContextReset(fsstate->temp_cxt);
-            return NULL;
-        }
+    if (fsstate->is_streaming) {
+        Assert(fsstate->scan_conn.gate.methods->streaming_fetch_row != NULL);
+        fetch_fn = fsstate->scan_conn.gate.methods->streaming_fetch_row;
     }
 
-    MemoryContextSwitchTo(oldcontext);
+    /* Leave columns absent from ClickHouse results as NULL. */
+    ExecClearTuple(slot);
+    memset(slot->tts_isnull, true, fsstate->tupdesc->natts * sizeof(bool));
 
-    tuple = heap_form_tuple(tupdesc, values, nulls);
-
-    /*
-     * If we have a CTID to return, install it in both t_self and t_ctid.
-     * t_self is the normal place, but if the tuple is converted to a
-     * composite Datum, t_self will be lost; setting t_ctid allows CTID to be
-     * preserved during EvalPlanQual re-evaluations (see ROW_MARK_COPY code).
-     */
-    if (ctid) {
-        tuple->t_self = tuple->t_data->t_ctid = *ctid;
+    if (fetch_fn(&ctx) == NULL) {
+        return;
     }
 
-    /*
-     * Stomp on the xmin, xmax, and cmin fields from the tuple created by
-     * heap_form_tuple. heap_form_tuple actually creates the tuple with
-     * DatumTupleFields, not HeapTupleFields, but the executor expects
-     * HeapTupleFields and will happily extract system columns on that
-     * assumption. If we don't do this then, for example, the tuple length
-     * ends up in the xmin field, which isn't what we want.
-     */
-    HeapTupleHeaderSetXmax(tuple->t_data, InvalidTransactionId);
-    HeapTupleHeaderSetXmin(tuple->t_data, InvalidTransactionId);
-    HeapTupleHeaderSetCmin(tuple->t_data, InvalidTransactionId);
+    if (need_heap_tuple) {
+        HeapTuple tuple =
+            heap_form_tuple(fsstate->tupdesc, slot->tts_values, slot->tts_isnull);
 
-    MemoryContextReset(fsstate->temp_cxt);
-    return tuple;
+        /*
+         * Clear system fields before PostgreSQL reads them. For example,
+         * heap_form_tuple puts tuple length where PostgreSQL expects xmin.
+         */
+        HeapTupleHeaderSetXmax(tuple->t_data, InvalidTransactionId);
+        HeapTupleHeaderSetXmin(tuple->t_data, InvalidTransactionId);
+        HeapTupleHeaderSetCmin(tuple->t_data, InvalidTransactionId);
+
+        ExecStoreHeapTuple(tuple, slot, false);
+    } else {
+        ExecStoreVirtualTuple(slot);
+    }
 }
 
 /*
@@ -1319,12 +1362,12 @@ fetch_tuple(ChFdwScanState* fsstate, TupleDesc tupdesc) {
  */
 static TupleTableSlot*
 clickhouseIterateForeignScan(ForeignScanState* node) {
-    HeapTuple tup;
     ChFdwScanState* fsstate = (ChFdwScanState*)node->fdw_state;
     ExprContext* econtext   = node->ss.ps.ps_ExprContext;
     int numParams           = fsstate->numParams;
     const char** values     = fsstate->param_values;
     TupleTableSlot* slot    = node->ss.ss_ScanTupleSlot;
+    bool timing = (node->ss.ps.state->es_instrument & INSTRUMENT_TIMER) != 0;
     struct timeval time1, time2;
 
     /* Allow query cancel (e.g. Ctrl+C) between tuple fetches. */
@@ -1376,19 +1419,19 @@ clickhouseIterateForeignScan(ForeignScanState* node) {
         MemoryContextSwitchTo(old);
     }
 
-    gettimeofday(&time1, NULL);
-    tup = fetch_tuple(fsstate, fsstate->tupdesc);
-    gettimeofday(&time2, NULL);
-    time_used += time_diff(&time1, &time2);
-
-    if (tup == NULL) {
-        return ExecClearTuple(slot);
+    /*
+     * Read the clock only when PostgreSQL requests timing. Clock reads can
+     * cost as much as fetching a row with few columns.
+     */
+    if (timing) {
+        gettimeofday(&time1, NULL);
+    }
+    fetch_row_into_slot(fsstate, slot, ((ForeignScan*)node->ss.ps.plan)->fsSystemCol);
+    if (timing) {
+        gettimeofday(&time2, NULL);
+        time_used += time_diff(&time1, &time2);
     }
 
-    /*
-     * Return the next tuple.
-     */
-    ExecStoreHeapTuple(tup, slot, false);
     return slot;
 }
 
@@ -1872,7 +1915,8 @@ clickhouseBeginDirectModify(ForeignScanState* node, int eflags) {
     dmstate->settings = chfdw_query_settings(
         fsplan->fs_server,
         chfdw_table_settings(RelationGetRelid(node->ss.ss_currentRelation)),
-        &dmstate->conn.gate
+        &dmstate->conn.gate,
+        fsplan->operation
     );
 
     dmstate->numParams = list_length(fsplan->fdw_exprs);
@@ -1962,7 +2006,9 @@ clickhouseExecForeignTruncate(List* rels, DropBehavior behavior, bool restart_se
             NULL,
             NULL,
             NIL,
-            chfdw_query_settings(serverid, chfdw_table_settings(relid), &sconn.gate),
+            chfdw_query_settings(
+                serverid, chfdw_table_settings(relid), &sconn.gate, CMD_UTILITY
+            ),
             sconn.gate.encoding_check
         );
         perform_query(&sconn.gate, &query);
@@ -2047,30 +2093,68 @@ clickhouseExplainForeignScan(ForeignScanState* node, ExplainState* es) {
 }
 
 /*
+ * remote_scan_cost
+ *		Cost for ClickHouse to read, filter, join or aggregate the given
+ *		number of rows.
+ */
+static inline Cost
+remote_scan_cost(double rows) {
+    return rows * cpu_tuple_cost * DEFAULT_FDW_REMOTE_ROW_COST_FACTOR;
+}
+
+/*
+ * remote_sort_cost
+ *		Cost for ClickHouse to sort the given number of rows.
+ */
+static inline Cost
+remote_sort_cost(double rows) {
+    return remote_scan_cost(rows) * DEFAULT_FDW_SORT_MULTIPLIER;
+}
+
+/*
  * estimate_path_cost_size
- *		Get cost and size estimates for a foreign scan on given foreign relation
- *		either a base relation or a join between foreign relations or an upper
- *		relation containing foreign relations.
+ *		Get cost and size estimates for a remote query: a scan of a foreign
+ *		table, a join between foreign tables, or an upper relation over them.
  *
- * param_join_conds are the parameterization clauses with outer relations.
- * pathkeys specify the expected sort order if any for given path being costed.
+ * remote_cost is the cost of the work that ClickHouse does for the query,
+ * built from remote_scan_cost() and remote_sort_cost() of the rows that each
+ * step of the query processes. blocking indicates that ClickHouse does all of
+ * that work before it returns the first row, as for a sort or an aggregation.
+ * retrieved_rows is the number of rows that ClickHouse will send to Postgres.
+ *
+ * Postgres has no statistics for a ClickHouse table, so the row counts come
+ * from its defaults and the costs are not accurate. (Statistics could come
+ * with an AnalyzeForeignTable callback, see issue #131.) What the costs have
+ * to get right is the order of the plans. A row that ClickHouse processes
+ * costs far less than a row that it sends for Postgres to process, so a query
+ * that filters, aggregates or limits the rows remotely is cheaper than a
+ * query that fetches them. And a remote query that sorts is never cheaper
+ * than the same query without the sort, so the planner asks ClickHouse for an
+ * order only where the plan uses it: for a LIMIT, a merge join, or the order
+ * of the result. Where the plan sorts the rows again anyway, the remote sort
+ * would be wasted work.
  *
  * The function returns the cost and size estimates in p_row, p_width,
  * p_startup_cost and p_total_cost variables.
  */
 static void
 estimate_path_cost_size(
+    CHFdwRelationInfo* fpinfo,
+    Cost remote_cost,
+    bool blocking,
+    double retrieved_rows,
     double* p_rows,
     int* p_width,
     Cost* p_startup_cost,
-    Cost* p_total_cost,
-    double coef
+    Cost* p_total_cost
 ) {
-    /* Make pushdown paths attractive to the planner */
-    *p_rows         = 1000;
+    retrieved_rows = clamp_row_est(retrieved_rows);
+
+    *p_rows         = retrieved_rows;
     *p_width        = 32;
-    *p_startup_cost = 1.0;
-    *p_total_cost   = 5.0 + coef;
+    *p_startup_cost = fpinfo->fdw_startup_cost + (blocking ? remote_cost : 0);
+    *p_total_cost   = fpinfo->fdw_startup_cost + remote_cost +
+                      retrieved_rows * (fpinfo->fdw_tuple_cost + cpu_tuple_cost);
 }
 
 /*
@@ -2128,7 +2212,8 @@ create_foreign_modify(
         chfdw_query_settings(
             table->serverid,
             chfdw_table_settings(RelationGetRelid(rel)),
-            &fmstate->conn.gate
+            &fmstate->conn.gate,
+            operation
         ),
         fmstate->conn.gate.encoding_check
     );
@@ -2591,13 +2676,27 @@ foreign_join_ok(
     case JOIN_SEMI:
 
         /*
+         * ClickHouse cannot parse a join on the right of another join
+         * without parentheses, so deparse an inner side that is itself a
+         * join as a subquery. Its conditions then stay inside the subquery.
+         */
+        if (IS_JOIN_REL(innerrel)) {
+            fpinfo->make_innerrel_subquery = true;
+            fpinfo->lower_subquery_rels =
+                bms_add_members(fpinfo->lower_subquery_rels, innerrel->relids);
+        }
+
+        /*
          * Apply match conditions in ON. ClickHouse LEFT SEMI JOIN picks one
          * match, so filtering afterward can miss another that qualifies.
          */
         if (fpinfo->local_conds) {
             return false;
         }
-        fpinfo->joinclauses  = list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
+        if (!fpinfo->make_innerrel_subquery) {
+            fpinfo->joinclauses =
+                list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
+        }
         fpinfo->joinclauses  = list_concat(fpinfo->joinclauses, fpinfo->remote_conds);
         fpinfo->remote_conds = list_copy(fpinfo_o->remote_conds);
         break;
@@ -2733,7 +2832,13 @@ foreign_join_ok(
 }
 
 static void
-add_paths_with_pathkeys_for_rel(PlannerInfo* root, RelOptInfo* rel, Path* epq_path) {
+add_paths_with_pathkeys_for_rel(
+    PlannerInfo* root,
+    RelOptInfo* rel,
+    Path* epq_path,
+    List* restrictlist
+) {
+    CHFdwRelationInfo* fpinfo  = (CHFdwRelationInfo*)rel->fdw_private;
     List* useful_pathkeys_list = NIL; /* List of all pathkeys */
     ListCell* lc;
 
@@ -2748,7 +2853,18 @@ add_paths_with_pathkeys_for_rel(PlannerInfo* root, RelOptInfo* rel, Path* epq_pa
         List* useful_pathkeys = lfirst(lc);
         Path* sorted_epq_path;
 
-        estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0.5);
+        /* The remote query of the relation, with a sort of its result */
+        estimate_path_cost_size(
+            fpinfo,
+            fpinfo->rel_total_cost + remote_sort_cost(fpinfo->rows),
+            true,
+            fpinfo->rows / fpinfo->local_conds_sel,
+            &rows,
+            &width,
+            &startup_cost,
+            &total_cost
+        );
+        rows = fpinfo->rows;
 
         /*
          * The EPQ path must be at least as well sorted as the path itself, in
@@ -2776,7 +2892,7 @@ add_paths_with_pathkeys_for_rel(PlannerInfo* root, RelOptInfo* rel, Path* epq_pa
                     startup_cost,
                     total_cost,
                     useful_pathkeys,
-                    NULL,
+                    rel->lateral_relids,
                     sorted_epq_path,
 #if PG_VERSION_NUM >= 170000
                     NIL,
@@ -2801,7 +2917,7 @@ add_paths_with_pathkeys_for_rel(PlannerInfo* root, RelOptInfo* rel, Path* epq_pa
                     NULL,
                     sorted_epq_path,
 #if PG_VERSION_NUM >= 170000
-                    NIL,
+                    restrictlist,
 #endif
                     NIL
                 )
@@ -2870,6 +2986,8 @@ clickhouseGetForeignJoinPaths(
     JoinPathExtraData* extra
 ) {
     CHFdwRelationInfo* fpinfo;
+    CHFdwRelationInfo* fpinfo_o;
+    CHFdwRelationInfo* fpinfo_i;
     ForeignPath* joinpath;
     double rows;
     int width;
@@ -2886,6 +3004,14 @@ clickhouseGetForeignJoinPaths(
      * Skip if this join combination has been considered already.
      */
     if (joinrel->fdw_private) {
+        return;
+    }
+
+    /*
+     * A join with lateral references needs parameterized paths, which this
+     * code does not make.
+     */
+    if (!bms_is_empty(joinrel->lateral_relids)) {
         return;
     }
 
@@ -2934,10 +3060,29 @@ clickhouseGetForeignJoinPaths(
         );
     }
 
-    /* Estimate costs for bare join relation */
-    estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0);
+    /*
+     * Estimate costs for bare join relation: ClickHouse does the work of both
+     * sides and processes their rows to join them. The number of rows of the
+     * join is joinrel->rows, which the Postgres planner has estimated from the
+     * sizes of the two sides and the selectivity of the join conditions.
+     */
+    fpinfo->rel_startup_cost = 0;
+    fpinfo_o                 = (CHFdwRelationInfo*)outerrel->fdw_private;
+    fpinfo_i                 = (CHFdwRelationInfo*)innerrel->fdw_private;
+    fpinfo->rel_total_cost   = fpinfo_o->rel_total_cost + fpinfo_i->rel_total_cost +
+                               remote_scan_cost(fpinfo_o->rows + fpinfo_i->rows);
+    estimate_path_cost_size(
+        fpinfo,
+        fpinfo->rel_total_cost,
+        false,
+        joinrel->rows / fpinfo->local_conds_sel,
+        &rows,
+        &width,
+        &startup_cost,
+        &total_cost
+    );
+    rows = joinrel->rows;
     /* Now update this information in the joinrel */
-    joinrel->rows             = rows;
     joinrel->reltarget->width = width;
     fpinfo->rows              = rows;
     fpinfo->width             = width;
@@ -2962,16 +3107,25 @@ clickhouseGetForeignJoinPaths(
         NULL,
         epq_path,
 #if PG_VERSION_NUM >= 170000
-        NIL,
+
+        /*
+         * The conditions of the join: the planner applies the ones without
+         * Vars, such as "current_user = 'x'", in a Result node above the
+         * scan. Without them here it would not, and they would be lost.
+         */
+        extra->restrictlist,
 #endif
         NIL
     ); /* no fdw_private */
+
+    /* The paths for a final sort and LIMIT of this join need them too */
+    fpinfo->restrictlist = extra->restrictlist;
 
     /* Add generated path into joinrel by add_path(). */
     add_path(joinrel, (Path*)joinpath);
 
     /* Consider pathkeys for the join relation */
-    add_paths_with_pathkeys_for_rel(root, joinrel, epq_path);
+    add_paths_with_pathkeys_for_rel(root, joinrel, epq_path, extra->restrictlist);
 
     gettimeofday(&time2, NULL);
     time_used += time_diff(&time1, &time2);
@@ -3302,6 +3456,7 @@ add_foreign_grouping_paths(
     CHFdwRelationInfo* fpinfo  = grouped_rel->fdw_private;
     ForeignPath* grouppath;
     ListCell* lc;
+    double num_groups;
     double rows;
     int width;
     Cost startup_cost;
@@ -3341,8 +3496,36 @@ add_foreign_grouping_paths(
         return;
     }
 
-    /* Estimate the cost of push down */
-    estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0.1);
+    /*
+     * Estimate the cost of push down: ClickHouse aggregates the rows of the
+     * input relation and sends a row for each group.
+     */
+    if (parse->groupingSets) {
+        /* No estimate for the number of groups of several sets at once */
+        num_groups = ifpinfo->rows;
+    } else if (parse->groupClause) {
+        num_groups = estimate_num_groups(
+            root,
+            get_sortgrouplist_exprs(parse->groupClause, parse->targetList),
+            ifpinfo->rows,
+            NULL,
+            NULL
+        );
+    } else {
+        num_groups = 1;
+    }
+    fpinfo->rel_total_cost = ifpinfo->rel_total_cost + remote_scan_cost(ifpinfo->rows);
+    fpinfo->rel_startup_cost = fpinfo->rel_total_cost;
+    estimate_path_cost_size(
+        fpinfo,
+        fpinfo->rel_total_cost,
+        true,
+        num_groups,
+        &rows,
+        &width,
+        &startup_cost,
+        &total_cost
+    );
 
     /* Now update this information in the fpinfo */
     fpinfo->rows         = rows;
@@ -3388,6 +3571,41 @@ add_foreign_grouping_paths(
 }
 
 /*
+ * window_has_run_condition
+ *		Whether the planner attached a run condition to a window of the query.
+ *
+ * Postgres 15 and 16 keep it in the WindowClause, later versions in the
+ * WindowFunc.
+ */
+static bool
+window_has_run_condition(PlannerInfo* root, PathTarget* window_target) {
+#if PG_VERSION_NUM >= 170000
+    ListCell* lc;
+    List* nodes = pull_var_clause(
+        (Node*)window_target->exprs,
+        PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS
+    );
+
+    foreach (lc, nodes) {
+        Node* node = (Node*)lfirst(lc);
+
+        if (IsA(node, WindowFunc) && ((WindowFunc*)node)->runCondition != NIL) {
+            return true;
+        }
+    }
+#elif PG_VERSION_NUM >= 150000
+    ListCell* lc;
+
+    foreach (lc, root->parse->windowClause) {
+        if (lfirst_node(WindowClause, lc)->runCondition != NIL) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
+/*
  * foreign_window_ok
  *		Assess whether window functions in the query are safe to push down.
  *
@@ -3412,6 +3630,28 @@ foreign_window_ok(PlannerInfo* root, RelOptInfo* window_rel) {
      * cannot be pushed down.
      */
     if (ofpinfo->local_conds) {
+        return false;
+    }
+
+    /*
+     * ClickHouse has no EXCLUDE in window frames, so such a window stays in
+     * Postgres.
+     */
+    foreach (lc, root->parse->windowClause) {
+        WindowClause* wc = lfirst_node(WindowClause, lc);
+
+        if (wc->frameOptions & FRAMEOPTION_EXCLUSION) {
+            return false;
+        }
+    }
+
+    /*
+     * Since Postgres 15 the planner turns a filter on a window function, such
+     * as "rn <= 3" over a subquery, into a run condition of the WindowAgg and
+     * drops it from the scan above. A foreign scan in place of the WindowAgg
+     * would lose that filter.
+     */
+    if (window_has_run_condition(root, window_target)) {
         return false;
     }
 
@@ -3491,6 +3731,11 @@ add_foreign_window_paths(
     Cost startup_cost;
     Cost total_cost;
 
+    /* Looking up an aggregate as a table would crash */
+    if (IS_UPPER_REL(input_rel)) {
+        return;
+    }
+
     /* Save the input_rel as outerrel in fpinfo */
     fpinfo->outerrel = input_rel;
 
@@ -3508,8 +3753,23 @@ add_foreign_window_paths(
         return;
     }
 
-    /* Estimate the cost of push down */
-    estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0.1);
+    /*
+     * Estimate the cost of push down: ClickHouse sorts the rows of the input
+     * relation for the windows and calculates the functions over them.
+     */
+    fpinfo->rel_total_cost = ifpinfo->rel_total_cost + remote_sort_cost(ifpinfo->rows) +
+                             remote_scan_cost(ifpinfo->rows);
+    fpinfo->rel_startup_cost = fpinfo->rel_total_cost;
+    estimate_path_cost_size(
+        fpinfo,
+        fpinfo->rel_total_cost,
+        true,
+        ifpinfo->rows,
+        &rows,
+        &width,
+        &startup_cost,
+        &total_cost
+    );
 
     /* Now update this information in the fpinfo */
     fpinfo->rows         = rows;
@@ -3654,7 +3914,17 @@ add_foreign_ordered_paths(
     fpextra->target         = root->upper_targets[UPPERREL_ORDERED];
     fpextra->has_final_sort = true;
 
-    estimate_path_cost_size(&rows, &width, &startup_cost, &total_cost, 0.1);
+    /* The remote query of the input relation, with a sort of its result */
+    estimate_path_cost_size(
+        ifpinfo,
+        ifpinfo->rel_total_cost + remote_sort_cost(ifpinfo->rows),
+        true,
+        ifpinfo->rows,
+        &rows,
+        &width,
+        &startup_cost,
+        &total_cost
+    );
 
     /*
      * Build the fdw_private list that will be used by
@@ -3677,13 +3947,31 @@ add_foreign_ordered_paths(
         root->sort_pathkeys,
         NULL, /* no extra plan */
 #if PG_VERSION_NUM >= 170000
-        NIL,
+        IS_JOIN_REL(input_rel) ? ifpinfo->restrictlist : NIL,
 #endif
         fdw_private
     );
 
     /* and add it to the ordered_rel */
     add_path(ordered_rel, (Path*)ordered_path);
+}
+
+/*
+ * limit_const_ok
+ *		Whether a LIMIT or OFFSET expression is not a NULL or negative
+ *		constant. The parser coerces both to bigint.
+ */
+static bool
+limit_const_ok(Node* node) {
+    Const* c;
+
+    if (node == NULL || !IsA(node, Const)) {
+        return true;
+    }
+
+    c = (Const*)node;
+
+    return !c->constisnull && DatumGetInt64(c->constvalue) >= 0;
 }
 
 /*
@@ -3709,6 +3997,10 @@ add_foreign_final_paths(
     List* fdw_private;
     ForeignPath* final_path;
     FinalPathExtraData* extra = (FinalPathExtraData*)fextra;
+    double rows;
+    int width;
+    Cost startup_cost;
+    Cost total_cost;
 
     /*
      * Currently, we only support this for SELECT commands
@@ -3794,6 +4086,17 @@ add_foreign_final_paths(
         return;
     }
 
+    /*
+     * Leave to Postgres the forms that ClickHouse reads differently. WITH
+     * TIES is not deparsed. A NULL count or offset means no limit or no
+     * offset in Postgres, and is an error in ClickHouse. A negative one is an
+     * error in Postgres, and counts from the end in ClickHouse.
+     */
+    if (parse->limitOption == LIMIT_OPTION_WITH_TIES ||
+        !limit_const_ok(parse->limitCount) || !limit_const_ok(parse->limitOffset)) {
+        return;
+    }
+
     /* Safe to push down */
     fpinfo->pushdown_safe = true;
 
@@ -3816,6 +4119,41 @@ add_foreign_final_paths(
         list_make2(makeInteger(has_final_sort), makeInteger(extra->limit_needed));
 
     /*
+     * Estimate the cost of performing the final sort and the LIMIT
+     * restriction remotely. Start from the estimate for the remote query
+     * without the LIMIT (the ordered path if there is a final sort, the path
+     * of the input relation otherwise) and apply the limit to it, as a local
+     * Limit node over that path would. ClickHouse stops at the limit instead
+     * of sending rows for Postgres to discard, so make the run cost a little
+     * lower than that of the local Limit to ensure that the remote one is
+     * preferred.
+     *
+     * The cost must not be negative. The planner multiplies the cost of a
+     * path by the number of times it expects to run it, so a negative cost
+     * makes it re-run this query for every outer row of a nested loop.
+     */
+    if (has_final_sort) {
+        estimate_path_cost_size(
+            ifpinfo,
+            ifpinfo->rel_total_cost + remote_sort_cost(ifpinfo->rows),
+            true,
+            ifpinfo->rows,
+            &rows,
+            &width,
+            &startup_cost,
+            &total_cost
+        );
+    } else {
+        rows         = ifpinfo->rows;
+        startup_cost = ifpinfo->startup_cost;
+        total_cost   = ifpinfo->total_cost;
+    }
+    adjust_limit_rows_costs(
+        &rows, &startup_cost, &total_cost, extra->offset_est, extra->count_est
+    );
+    total_cost -= (total_cost - startup_cost) * 0.05;
+
+    /*
      * Create foreign final path; this gets rid of a no-longer-needed outer
      * plan (if any), which makes the EXPLAIN output look cleaner
      */
@@ -3823,16 +4161,16 @@ add_foreign_final_paths(
         root,
         input_rel,
         root->upper_targets[UPPERREL_FINAL],
-        1,
+        rows,
 #if PG_VERSION_NUM >= 180000
         0,
 #endif
-        0,
-        -10,
+        startup_cost,
+        total_cost,
         pathkeys,
         NULL, /* no extra plan */
 #if PG_VERSION_NUM >= 170000
-        NIL,
+        IS_JOIN_REL(input_rel) ? ifpinfo->restrictlist : NIL,
 #endif
         fdw_private
     );
@@ -4001,12 +4339,12 @@ clickhouse_fdw_handler(PG_FUNCTION_ARGS) {
 }
 
 /*
- * No-op function to use for the final function of a variadic function that
- * takes any number of values of any type.
+ * Final function for ClickHouse-only aggregates. Raise a pushdown error if
+ * PostgreSQL has no input rows or skips them all because of NULL arguments.
  */
 Datum
 clickhouse_noop(PG_FUNCTION_ARGS) {
-    PG_RETURN_NULL();
+    return clickhouse_op_push_fail(fcinfo);
 }
 
 /*

@@ -42,8 +42,38 @@ typedef struct {
     tls_mode tls;                /* TLS mode; CH_TLS_AUTO when not specified */
     tls_version min_tls_version; /* minimum TLS version; CH_TLS_DEFAULT
                                   * when not specified */
+    char* tls_server_name;       /* name sent as TLS SNI and matched against
+                                  * the server certificate; NULL uses host */
     pgch_encoding_check encoding_check;
 } ch_connection_details;
+
+/*
+ * Returns the name to send as TLS SNI and verify the server certificate
+ * against: tls_server_name when set and non-empty, else host. Lets host be an
+ * IP or another DNS name while the handshake still names what the certificate
+ * was issued for. Returns NULL only when both are unset.
+ */
+extern const char*
+ch_tls_name(const ch_connection_details* details);
+
+/*
+ * The host and tls_server_name options accept an IPv6 address with or without
+ * brackets ("[::1]" or "::1"). The drivers need different forms, so each one
+ * converts with one of the two functions below.
+ *
+ * ch_bracket_ipv6_host copies host into buf, wrapping an IPv6 literal in
+ * brackets unless it already has them. This is the notation of RFC 3986,
+ * which curl requires in URLs and in CURLOPT_CONNECT_TO. Any other host is
+ * copied as is. Returns false when the result does not fit in len bytes.
+ *
+ * ch_strip_ipv6_brackets returns host without the brackets, as getaddrinfo
+ * and OpenSSL require. It returns host itself when there are no brackets,
+ * and a palloc'd copy otherwise.
+ */
+extern bool
+ch_bracket_ipv6_host(const char* host, char* buf, size_t len);
+extern const char*
+ch_strip_ipv6_brackets(const char* host);
 
 /* Identifies the protocol family used to choose default ports. */
 typedef enum {
@@ -53,8 +83,9 @@ typedef enum {
 
 /*
  * Resolves the port and TLS mode from the "port" and "secure" options. An
- * unset port selects the family default. CH_TLS_AUTO uses the cloud hostname
- * and resolved port to determine whether TLS is required.
+ * unset port selects the family default. CH_TLS_AUTO requires TLS when
+ * tls_server_name is set, and otherwise uses the cloud hostname and resolved
+ * port to determine whether TLS is required.
  */
 extern void
 ch_resolve_endpoint(

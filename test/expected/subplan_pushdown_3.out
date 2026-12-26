@@ -148,8 +148,8 @@ SELECT item_id, grp FROM items
 WHERE item_id IN (SELECT item_id FROM sales
                   GROUP BY item_id HAVING sum(amount) > 150.00)
 ORDER BY item_id;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                                    QUERY PLAN                                                     
+-------------------------------------------------------------------------------------------------------------------
  Merge Join
    Output: items.item_id, items.grp
    Inner Unique: true
@@ -157,13 +157,13 @@ ORDER BY item_id;
    ->  Foreign Scan on subplan_test.items
          Output: items.item_id, items.grp, items.price, items.qty
          Remote SQL: SELECT item_id, grp FROM subplan_test.items ORDER BY item_id ASC NULLS LAST
-   ->  GroupAggregate
+   ->  Sort
          Output: sales.item_id
-         Group Key: sales.item_id
-         Filter: (sum(sales.amount) > 150.00)
-         ->  Foreign Scan on subplan_test.sales
-               Output: sales.sale_id, sales.item_id, sales.amount, sales.region
-               Remote SQL: SELECT item_id, amount FROM subplan_test.sales ORDER BY item_id ASC NULLS LAST
+         Sort Key: sales.item_id
+         ->  Foreign Scan
+               Output: sales.item_id
+               Relations: Aggregate on (sales)
+               Remote SQL: SELECT item_id FROM subplan_test.sales GROUP BY item_id HAVING ((sum(amount) > 150.00))
 (14 rows)
 
 SELECT item_id, grp FROM items

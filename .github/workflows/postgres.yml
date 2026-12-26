@@ -1,46 +1,30 @@
 name: 🐘 Postgres CI
 on:
-  push:
-    branches: [main, wip/**]
-  pull_request:
-  schedule:
-    - cron: "0 12 10 * *" # Monthly at noon on the tenth
+  workflow_call:
+    inputs:
+      pg: { type: string, required: true, description: JSON list of platforms }
 permissions:
   contents: read
 
 jobs:
-  matrix:
-    name: 📋 Generate Matrix
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.matrix.outputs.matrix }}
-    steps:
-      - name: Generate Matrix
-        id: matrix
-        uses: pgxn/matrix-action@v0
-        with:
-          min-version: 14
-          beta: true
-          deprecated: true
-          no-os: windows macos
-
   build:
     name: ${{ matrix.pg.emoji }} ${{ matrix.pg.arch }} 🐘 ${{ matrix.pg.version }}
-    needs: matrix
-    runs-on: ${{ matrix.pg.runner }}
+    runs-on: ${{ matrix.pg.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     strategy:
       fail-fast: false
       matrix:
-        pg: ${{ fromJson(needs.matrix.outputs.matrix) }}
-    # name: 🐘 PostgreSQL ${{ matrix.pg }} ${{ matrix.os.icon }} ${{ matrix.os.arch }}
+        pg: ${{ fromJSON(inputs.pg) }}
+    env:
+      COVERAGE: 1
+      LANE: pg${{ matrix.pg.version }}-${{ matrix.pg.arch }}
     steps:
       - name: Start Postgres ${{ matrix.pg.version }}
         uses: pgxn/postgres-action@v0
         with:
           version: ${{ matrix.pg.version }}
-          packages: libcurl4-openssl-dev uuid-dev liblz4-dev libzstd-dev libre2-dev libicu-dev
+          packages: libcurl4-openssl-dev uuid-dev liblz4-dev libzstd-dev libre2-dev libicu-dev lcov
       - name: Install Extensions
-        run: sudo pgxn install re2 && sudo pgxn install vector
+        run: sudo pgxn install re2 && sudo env MAKEFLAGS=OPTFLAGS= pgxn install "${{ matrix.pg.version == 14 && 'vector=0.8.7' || 'vector' }}"
       - name: Checkout the Repository
         uses: actions/checkout@v7
         with: { submodules: recursive }
@@ -49,23 +33,54 @@ jobs:
       - name: Build
         run: make
       - name: Install
-        run: sudo make install
+        id: install
+        run: sudo make install COVERAGE=1 PG_CONFIG="$PG_CONFIG"
+      - name: Enable Core Dumps
+        run: |
+          sudo sysctl -qw kernel.core_pattern=/tmp/core.%e.%p
+          sudo prlimit --pid "$(head -1 "$PGDATA/postmaster.pid")" --core=unlimited
       - name: Test
         id: test
         run: make installcheck
       - name: Show Diffs
         if: failure() && steps.test.outcome == 'failure'
         run: find . -name regression.diffs -exec cat {} +
+      - name: Show Crash
+        if: failure() && steps.test.outcome == 'failure'
+        run: |
+          compgen -G '/tmp/core.*' || exit 0
+          sudo apt-get install -qq gdb
+          for core in /tmp/core.*; do
+            gdb -batch -ex 'bt full' "$("$PG_CONFIG" --bindir)/postgres" "$core"
+          done
       - name: Upload Diffs
         if: failure() && steps.test.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
-          name: regression-ch${{ matrix.ch }}
+          name: regression-${{ env.LANE }}
           path: |
             regression.diffs
             results
       - name: Test SQL_ASCII
+        id: ascii
         env:
           REGRESS_OPTS: --no-locale --encoding=SQL_ASCII
           TESTS: test/sql/encoding.sql
         run: make installcheck
+      - name: Stop Postgres
+        id: stop
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: dev/coverage.sh stop
+      - name: Collect Coverage
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          RUNS: default=${{ steps.test.outcome }} SQL_ASCII=${{ steps.ascii.outcome }} stop=${{ steps.stop.outcome }}
+        run: make coverage-lcov
+      - name: Upload Coverage
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ env.LANE }}
+          path: coverage
+          if-no-files-found: error
+          overwrite: true
