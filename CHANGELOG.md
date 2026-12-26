@@ -161,6 +161,8 @@ All notable changes to this project will be documented in this file. It uses the
     interval constant that has months or a fraction of a second ([#571]).
 *   Fixed the `http` driver cutting each setting off at about 500 bytes, which
     could silently change the results of a query ([#520]).
+*   Fixed `string_agg()` with `FILTER`, which failed with a ClickHouse error
+    because the condition was not sent ([#539]).
 
 ### 🚀 Distribution
 
@@ -245,6 +247,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#571 date + n * interval '1 day' adds 86400 days per n"
   [#520]: https://github.com/ClickHouse/pg_clickhouse/issues/520
     "ClickHouse/pg_clickhouse#520 The http driver cuts every setting at about 500 bytes"
+  [#539]: https://github.com/ClickHouse/pg_clickhouse/issues/539
+    "ClickHouse/pg_clickhouse#539 `string_agg(...) FILTER (WHERE ...)` is sent without the condition: ClickHouse error"
 
 ## [v0.11.1] — 2026-11-09
 

@@ -97,7 +97,8 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('lag not nullable',      '#537', $q$SELECT id, lag(a) OVER (ORDER BY id), lead(s) OVER (ORDER BY id) FROM t1$q$, NULL),
 ('stddev of one row',     '#538', $q$SELECT stddev_samp(a), var_samp(a) FROM t1 WHERE id = 1$q$, NULL),
 ('bit_and of nothing',    '#538', $q$SELECT bit_and(a), bit_or(a) FROM t1 WHERE id < 0$q$, NULL),
-('string_agg filter',     '#539', $q$SELECT string_agg(s, ',') FILTER (WHERE a > 10) FROM t1$q$, NULL),
+('string_agg filter',     NULL, $q$SELECT string_agg(s, ',') FILTER (WHERE a > 10) FROM t1$q$, NULL),
+('string_agg filter group', NULL, $q$SELECT g, string_agg(DISTINCT s, ',') FILTER (WHERE a > 10) FROM t1 GROUP BY g$q$, NULL),
 ('subquery order by',     '#540', $q$SELECT id FROM t1 WHERE (SELECT min(t2.id) FROM t2 WHERE t2.t1_id = t1.id) = t1.id ORDER BY id$q$, NULL),
 ('window variance',       '#541', $q$SELECT id, variance(a) OVER () FROM t1$q$, NULL),
 ('ntile without order',   '#541', $q$SELECT id, ntile(1) OVER () FROM t1$q$, NULL),
@@ -130,114 +131,115 @@ CREATE TABLE differential.statuses AS
 SELECT ord, name, issue, differential.status(query, settings) AS status
   FROM differential.queries;
 SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORDER BY ord;
-         name          | issue |  status   
------------------------+-------+-----------
- filter int            |       | same
- filter int null       |       | same
- filter in             |       | same
- filter not in         |       | same
- filter between        |       | same
- filter float          |       | same
- filter numeric        |       | same
- filter or and         |       | same
- filter is distinct    |       | same
- filter text           |       | same
- filter text null      |       | same
- filter like           |       | same
- filter ilike          |       | same
- filter date           |       | same
- filter timestamp      |       | same
- filter bool           |       | same
- arithmetic            |       | same
- integer division      |       | same
- coalesce nullif       |       | same
- case                  |       | same
- text functions        |       | same
- date parts            |       | same
- date_trunc            |       | same
- date arithmetic       |       | same
- interval times column |       | same
- interval times filter |       | same
- interval expressions  |       | same
- interval case         |       | same
- interval constant     |       | same
- interval in months    |       | same
- array functions       |       | same
- concat_ws sep         |       | same
- array_to_string sep   |       | same
- split_part sep        |       | same
- string_to_array sep   |       | same
- string_to_array null  |       | same
- count                 |       | same
- sum min max           |       | same
- aggregates of nothing |       | same
- group by              |       | same
- group by having       |       | same
- group by expression   |       | same
- aggregate filter      |       | same
- min max text          |       | same
- bool aggregates       |       | same
- string_agg sep        |       | same
- string_agg null       |       | same
- inner join            |       | same
- left join             |       | same
- left join is null     |       | same
- join nullable key     |       | same
- join aggregate        |       | same
- exists                |       | same
- not exists            |       | same
- in subquery           |       | same
- scalar subquery       |       | same
- order by limit        |       | same
- order by desc offset  |       | same
- row_number            |       | same
- window sum            |       | same
- window string_agg sep |       | same
- window top one        |       | same
- null parameter        | #511  | DIFFERENT
- with ties             |       | same
- whole row             | #525  | ERROR
- join of a join        |       | same
- distinct window       | #528  | ERROR
- limit all offset      |       | same
- negative limit        |       | same
- correlated count      | #533  | DIFFERENT
- sum bigint            | #534  | DIFFERENT
- percentile_disc       | #535  | DIFFERENT
- window exclude        |       | same
- lag not nullable      | #537  | DIFFERENT
- stddev of one row     | #538  | DIFFERENT
- bit_and of nothing    | #538  | DIFFERENT
- string_agg filter     | #539  | ERROR
- subquery order by     | #540  | ERROR
- window variance       | #541  | ERROR
- ntile without order   | #541  | ERROR
- case on bool          | #542  | ERROR
- in timestamptz        | #543  | ERROR
- datestyle             | #544  | ERROR
- extra_float_digits    | #544  | DIFFERENT
- regex newline         | #545  | DIFFERENT
- cast to text of null  | #546  | ERROR
- numeric to text       | #546  | ERROR
- float to int          | #547  | DIFFERENT
- timestamp difference  | #548  | ERROR
- extract isodow        | #549  | ERROR
- extract second        | #550  | DIFFERENT
- extract epoch range   | #550  | ERROR
- date_trunc range      | #551  | DIFFERENT
- array subscript       | #552  | DIFFERENT
- greatest date         | #553  | ERROR
- numeric modulo        | #554  | DIFFERENT
- varchar cast          | #555  | DIFFERENT
- session time zone     | #556  | DIFFERENT
- float to numeric      | #557  | DIFFERENT
- like backslash        | #558  | DIFFERENT
- string_to_array       | #559  | DIFFERENT
- array_fill            |       | same
- nan comparison        | #561  | DIFFERENT
- var_pop               | #562  | DIFFERENT
- avg                   | #568  | DIFFERENT
-(105 rows)
+          name           | issue |  status   
+-------------------------+-------+-----------
+ filter int              |       | same
+ filter int null         |       | same
+ filter in               |       | same
+ filter not in           |       | same
+ filter between          |       | same
+ filter float            |       | same
+ filter numeric          |       | same
+ filter or and           |       | same
+ filter is distinct      |       | same
+ filter text             |       | same
+ filter text null        |       | same
+ filter like             |       | same
+ filter ilike            |       | same
+ filter date             |       | same
+ filter timestamp        |       | same
+ filter bool             |       | same
+ arithmetic              |       | same
+ integer division        |       | same
+ coalesce nullif         |       | same
+ case                    |       | same
+ text functions          |       | same
+ date parts              |       | same
+ date_trunc              |       | same
+ date arithmetic         |       | same
+ interval times column   |       | same
+ interval times filter   |       | same
+ interval expressions    |       | same
+ interval case           |       | same
+ interval constant       |       | same
+ interval in months      |       | same
+ array functions         |       | same
+ concat_ws sep           |       | same
+ array_to_string sep     |       | same
+ split_part sep          |       | same
+ string_to_array sep     |       | same
+ string_to_array null    |       | same
+ count                   |       | same
+ sum min max             |       | same
+ aggregates of nothing   |       | same
+ group by                |       | same
+ group by having         |       | same
+ group by expression     |       | same
+ aggregate filter        |       | same
+ min max text            |       | same
+ bool aggregates         |       | same
+ string_agg sep          |       | same
+ string_agg null         |       | same
+ inner join              |       | same
+ left join               |       | same
+ left join is null       |       | same
+ join nullable key       |       | same
+ join aggregate          |       | same
+ exists                  |       | same
+ not exists              |       | same
+ in subquery             |       | same
+ scalar subquery         |       | same
+ order by limit          |       | same
+ order by desc offset    |       | same
+ row_number              |       | same
+ window sum              |       | same
+ window string_agg sep   |       | same
+ window top one          |       | same
+ null parameter          | #511  | DIFFERENT
+ with ties               |       | same
+ whole row               | #525  | ERROR
+ join of a join          |       | same
+ distinct window         | #528  | ERROR
+ limit all offset        |       | same
+ negative limit          |       | same
+ correlated count        | #533  | DIFFERENT
+ sum bigint              | #534  | DIFFERENT
+ percentile_disc         | #535  | DIFFERENT
+ window exclude          |       | same
+ lag not nullable        | #537  | DIFFERENT
+ stddev of one row       | #538  | DIFFERENT
+ bit_and of nothing      | #538  | DIFFERENT
+ string_agg filter       |       | same
+ string_agg filter group |       | same
+ subquery order by       | #540  | ERROR
+ window variance         | #541  | ERROR
+ ntile without order     | #541  | ERROR
+ case on bool            | #542  | ERROR
+ in timestamptz          | #543  | ERROR
+ datestyle               | #544  | ERROR
+ extra_float_digits      | #544  | DIFFERENT
+ regex newline           | #545  | DIFFERENT
+ cast to text of null    | #546  | ERROR
+ numeric to text         | #546  | ERROR
+ float to int            | #547  | DIFFERENT
+ timestamp difference    | #548  | ERROR
+ extract isodow          | #549  | ERROR
+ extract second          | #550  | DIFFERENT
+ extract epoch range     | #550  | ERROR
+ date_trunc range        | #551  | DIFFERENT
+ array subscript         | #552  | DIFFERENT
+ greatest date           | #553  | ERROR
+ numeric modulo          | #554  | DIFFERENT
+ varchar cast            | #555  | DIFFERENT
+ session time zone       | #556  | DIFFERENT
+ float to numeric        | #557  | DIFFERENT
+ like backslash          | #558  | DIFFERENT
+ string_to_array         | #559  | DIFFERENT
+ array_fill              |       | same
+ nan comparison          | #561  | DIFFERENT
+ var_pop                 | #562  | DIFFERENT
+ avg                     | #568  | DIFFERENT
+(106 rows)
 
 -- A known difference that is the same now, or a difference without an issue
 SELECT name, issue, status FROM differential.statuses
