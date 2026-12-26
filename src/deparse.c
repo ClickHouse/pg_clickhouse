@@ -1575,11 +1575,7 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             return false;
         }
 
-        /*
-         * The regr_*() aggregates need ClickHouse 26.9. Ask for the version
-         * with the user mapping of the relation: fpinfo->user is not set for
-         * an aggregate inside a subquery of a base relation.
-         */
+        /* The regr_*() aggregates need ClickHouse 26.9 */
         if (cdef != NULL && cdef->cf_type == CF_REGR_AGG &&
             !server_version_ge(glob_cxt->root, glob_cxt->foreignrel, 26, 9)) {
             return false;

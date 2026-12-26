@@ -1,0 +1,36 @@
+-- A plain EXPLAIN connects to nothing, so it needs no user mapping
+CREATE SERVER nomap_svr FOREIGN DATA WRAPPER clickhouse_fdw;
+CREATE SCHEMA nomap;
+CREATE FOREIGN TABLE nomap.t (id int, val int) SERVER nomap_svr;
+EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM nomap.t WHERE id > 1;
+                          QUERY PLAN                          
+--------------------------------------------------------------
+ Foreign Scan on nomap.t
+   Output: id, val
+   Remote SQL: SELECT id, val FROM default.t WHERE ((id > 1))
+(3 rows)
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id, sum(val) FROM nomap.t GROUP BY id ORDER BY id LIMIT 2;
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
+ Foreign Scan
+   Output: id, (sum(val))
+   Relations: Aggregate on (t)
+   Remote SQL: SELECT id, sum(val) FROM default.t GROUP BY id ORDER BY id ASC NULLS LAST LIMIT 2
+(4 rows)
+
+EXPLAIN (VERBOSE, COSTS OFF) DELETE FROM nomap.t WHERE id = 1;
+                         QUERY PLAN                         
+------------------------------------------------------------
+ Delete on nomap.t
+   ->  Foreign Delete on nomap.t
+         Remote SQL: DELETE FROM default.t WHERE ((id = 1))
+(3 rows)
+
+-- Running the query still needs one
+SELECT * FROM nomap.t;
+ERROR:  user mapping not found for user "postgres", server "nomap_svr"
+DROP SCHEMA nomap CASCADE;
+NOTICE:  drop cascades to foreign table nomap.t
+DROP SERVER nomap_svr;

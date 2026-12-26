@@ -680,8 +680,6 @@ clickhouseGetForeignRelSize(
 
     chfdw_apply_custom_table_options(fpinfo, foreigntableid);
 
-    fpinfo->user = NULL;
-
     /*
      * Identify which baserestrictinfo clauses can be sent to the remote
      * server and which can't.
@@ -2070,9 +2068,12 @@ clickhouseExplainForeignScan(ForeignScanState* node, ExplainState* es) {
      * If the node is scanning a relation, add any vector search
      * classifications to the EXPLAIN output.
      */
-    if (node->ss.ss_currentRelation) {
+    List* vector_info = list_nth(fdw_private, FdwScanPrivateVectorInfo);
+
+    /* Only a vector search needs the user mapping, to read its index */
+    if (node->ss.ss_currentRelation && vector_info != NIL) {
         chfdw_explain_vector_info(
-            list_nth(fdw_private, FdwScanPrivateVectorInfo),
+            vector_info,
             RelationGetRelid(node->ss.ss_currentRelation),
             foreign_scan_user_mapping(node),
             es
@@ -2786,17 +2787,6 @@ foreign_join_ok(
     /* Mark that this join can be pushed down safely */
     fpinfo->pushdown_safe = true;
 
-    /* Get user mapping */
-    if (fpinfo->use_remote_estimate) {
-        if (fpinfo_o->use_remote_estimate) {
-            fpinfo->user = fpinfo_o->user;
-        } else {
-            fpinfo->user = fpinfo_i->user;
-        }
-    } else {
-        fpinfo->user = NULL;
-    }
-
     /*
      * Set cached relation costs to some negative value, so that we can detect
      * when they are set to some sensible costs, during one (usually the
@@ -3396,16 +3386,6 @@ clickhouseGetForeignUpperPaths(
     fpinfo->stage           = stage;
     output_rel->fdw_private = fpinfo;
 
-    /*
-     * Might need to check the server version for availability of features, so
-     * set up the user for the connection. Prefer the inner relation user ID,
-     * as that's the relation to be read from ClickHouse.
-     */
-    ((CHFdwRelationInfo*)input_rel->fdw_private)->user = GetUserMapping(
-        OidIsValid(input_rel->userid) ? input_rel->userid : GetUserId(),
-        input_rel->serverid
-    );
-
     switch (stage) {
     case UPPERREL_GROUP_AGG:
         add_foreign_grouping_paths(
@@ -3483,7 +3463,6 @@ add_foreign_grouping_paths(
      */
     fpinfo->table  = ifpinfo->table;
     fpinfo->server = ifpinfo->server;
-    fpinfo->user   = ifpinfo->user;
     merge_fdw_options(fpinfo, ifpinfo, NULL);
 
     /*
@@ -3745,7 +3724,6 @@ add_foreign_window_paths(
      */
     fpinfo->table  = ifpinfo->table;
     fpinfo->server = ifpinfo->server;
-    fpinfo->user   = ifpinfo->user;
     merge_fdw_options(fpinfo, ifpinfo, NULL);
 
     /* Assess if it is safe to push down the window functions */
@@ -3842,7 +3820,6 @@ add_foreign_ordered_paths(
      */
     fpinfo->table  = ifpinfo->table;
     fpinfo->server = ifpinfo->server;
-    fpinfo->user   = ifpinfo->user;
     merge_fdw_options(fpinfo, ifpinfo, NULL);
 
     /*
@@ -4031,7 +4008,6 @@ add_foreign_final_paths(
      */
     fpinfo->table  = ifpinfo->table;
     fpinfo->server = ifpinfo->server;
-    fpinfo->user   = ifpinfo->user;
     merge_fdw_options(fpinfo, ifpinfo, NULL);
 
     Assert(extra->limit_needed);
