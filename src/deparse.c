@@ -7157,6 +7157,22 @@ deparseWindowFunc(WindowFunc* node, deparse_expr_cxt* context) {
     appendStringInfoChar(buf, ')');
 }
 
+/*
+ * Deparse the WHEN of a CASE. For a boolean CASE, Postgres simplifies
+ * "arg = true" to the bare placeholder for arg, and "arg = false" to its NOT,
+ * so put back the value to compare with.
+ */
+static void
+deparseCaseCondition(Expr* node, deparse_expr_cxt* context) {
+    if (IsA(node, CaseTestExpr)) {
+        appendStringInfoString(context->buf, "true");
+    } else if (is_notclause(node) && IsA(get_notclausearg(node), CaseTestExpr)) {
+        appendStringInfoString(context->buf, "false");
+    } else {
+        deparseExpr(node, context);
+    }
+}
+
 static void
 deparseCaseExpr(CaseExpr* node, deparse_expr_cxt* context) {
 #define DEPARSE_WRAPPED(node)                                                          \
@@ -7194,7 +7210,7 @@ deparseCaseExpr(CaseExpr* node, deparse_expr_cxt* context) {
         appendStringInfoString(buf, " WHEN ");
         /* A WHEN condition takes the same branch for NULL and FALSE... */
         context->truth_ctx = true;
-        deparseExpr(arg->expr, context);
+        deparseCaseCondition(arg->expr, context);
         /* ...while a result is only truth-tolerant if the CASE itself is */
         context->truth_ctx = truth_ctx;
 
