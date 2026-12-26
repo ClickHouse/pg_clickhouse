@@ -408,16 +408,18 @@ chfdw_extract_options(
  * Values may contain backslash-escaped spaces, backslashes, and commas. Use
  * SQL single-quoted literals to remove the need to escape commas and spaces.
  *
- * Returns a PostgreSQL List containing DefElem cells.
+ * Appends DefElem cells to *options. Returns NULL on success, else an error
+ * message. Does not raise on bad input, so a GUC check hook can call it.
  */
-List*
-chfdw_parse_options(const char* options_string) {
+static char*
+parse_options(const char* options_string, List** options) {
     char* pname;
     char* pval;
     char* buf;
     char* cp;
     char* cp2;
-    List* options = NIL;
+
+    *options = NIL;
 
     /* Need a modifiable copy of the input string */
     buf = pstrdup(options_string);
@@ -457,15 +459,13 @@ chfdw_parse_options(const char* options_string) {
                         cp++;
                     }
 
-                    if (*cp != ',' && *cp != '\0') {
-                        ereport(
-                            ERROR,
-                            errcode(ERRCODE_SYNTAX_ERROR),
-                            errmsg(
-                                "pg_clickhouse: missing comma after \"%s\" value "
-                                "in options string",
-                                pname
-                            )
+                    if (*cp == ',') {
+                        cp++;
+                    } else if (*cp != '\0') {
+                        return psprintf(
+                            "pg_clickhouse: missing comma after \"%s\" value "
+                            "in options string",
+                            pname
                         );
                     }
                     break;
@@ -485,14 +485,10 @@ chfdw_parse_options(const char* options_string) {
             }
             *cp2 = '\0';
             if (cp2 == pval) {
-                ereport(
-                    ERROR,
-                    errcode(ERRCODE_SYNTAX_ERROR),
-                    errmsg(
-                        "pg_clickhouse: missing value for parameter \"%s\" in options "
-                        "string",
-                        pname
-                    )
+                return psprintf(
+                    "pg_clickhouse: missing value for parameter \"%s\" in options "
+                    "string",
+                    pname
                 );
             }
         } else {
@@ -500,13 +496,8 @@ chfdw_parse_options(const char* options_string) {
             cp++;
             for (;;) {
                 if (*cp == '\0') {
-                    ereport(
-                        ERROR,
-                        errcode(ERRCODE_SYNTAX_ERROR),
-                        errmsg(
-                            "pg_clickhouse: unterminated quoted string in options "
-                            "string"
-                        )
+                    return pstrdup(
+                        "pg_clickhouse: unterminated quoted string in options string"
                     );
                 }
                 if (*cp == '\\') {
@@ -531,14 +522,10 @@ chfdw_parse_options(const char* options_string) {
             if (*cp == ',') {
                 cp++;
             } else if (*cp != '\0') {
-                ereport(
-                    ERROR,
-                    errcode(ERRCODE_SYNTAX_ERROR),
-                    errmsg(
-                        "pg_clickhouse: missing comma after \"%s\" value in "
-                        "options string",
-                        pname
-                    )
+                return psprintf(
+                    "pg_clickhouse: missing comma after \"%s\" value in "
+                    "options string",
+                    pname
                 );
             }
         }
@@ -546,9 +533,22 @@ chfdw_parse_options(const char* options_string) {
         /*
          * Now that we have the name and the value, store the record.
          */
-        options = lappend(
-            options, makeDefElem(pstrdup(pname), (Node*)makeString(pstrdup(pval)), -1)
+        *options = lappend(
+            *options, makeDefElem(pstrdup(pname), (Node*)makeString(pstrdup(pval)), -1)
         );
+    }
+
+    return NULL;
+}
+
+/* Like parse_options(), but returns the list and raises an ERROR on bad input. */
+List*
+chfdw_parse_options(const char* options_string) {
+    List* options;
+    char* err = parse_options(options_string, &options);
+
+    if (err) {
+        ereport(ERROR, errcode(ERRCODE_SYNTAX_ERROR), errmsg("%s", err));
     }
 
     return options;
@@ -593,8 +593,18 @@ chfdw_check_settings_guc(char** newval, void** extra, GucSource source) {
         return true;
     }
 
-    /* Make sure we can parse the settings. */
-    List* list = chfdw_parse_options(*newval);
+    /*
+     * Make sure we can parse the settings. Don't raise here: an ERROR while
+     * _PG_init() defines the variable leaves it half defined.
+     */
+    List* list;
+    char* err = parse_options(*newval, &list);
+
+    if (err) {
+        GUC_check_errcode(ERRCODE_SYNTAX_ERROR);
+        GUC_check_errmsg("%s", err);
+        return false;
+    }
 
     if (!list) {
         return false;
