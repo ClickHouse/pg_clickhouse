@@ -192,6 +192,41 @@ SELECT id, ts FROM events ORDER BY id;
   3 | 01-10-2024
 (2 rows)
 
+-- A condition that is always false changes no rows
+DELETE FROM items WHERE false;
+DELETE FROM items WHERE id = NULL;
+DELETE FROM items WHERE false RETURNING id;
+ id 
+----
+(0 rows)
+
+SET plan_cache_mode = force_custom_plan;
+PREPARE none(int) AS DELETE FROM items WHERE id = $1;
+EXECUTE none(NULL);
+DEALLOCATE none;
+RESET plan_cache_mode;
+-- A one-time filter decides whether the statement is sent
+DELETE FROM items WHERE id = 11 AND now() < '2020-01-01';
+SELECT id, qty FROM items ORDER BY id;
+ id | qty 
+----+-----
+  7 |  70
+  8 |  80
+  9 |  90
+ 10 | 100
+ 11 | 110
+(5 rows)
+
+DELETE FROM items WHERE id = 11 AND now() > '2020-01-01';
+SELECT id, qty FROM items ORDER BY id;
+ id | qty 
+----+-----
+  7 |  70
+  8 |  80
+  9 |  90
+ 10 | 100
+(4 rows)
+
 -- Reject statements that cannot run entirely in ClickHouse
 DELETE FROM items WHERE id = 7 RETURNING id;
 ERROR:  pg_clickhouse: cannot run DELETE on foreign table "items" entirely in ClickHouse
@@ -219,8 +254,7 @@ SELECT id FROM items ORDER BY id;
   8
   9
  10
- 11
-(5 rows)
+(4 rows)
 
 -- ClickHouse requires WHERE
 EXPLAIN (VERBOSE, COSTS OFF) DELETE FROM items;

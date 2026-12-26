@@ -1772,8 +1772,8 @@ static ForeignScan*
 find_modifytable_subplan(ModifyTable* plan, Index rtindex, int subplan_index) {
     Plan* subplan = outerPlan(plan);
 
-    if (IsA(subplan, Result) && outerPlan(subplan) != NULL &&
-        IsA(outerPlan(subplan), Append)) {
+    /* A Result above the scan can gate it with a one-time filter */
+    if (IsA(subplan, Result) && outerPlan(subplan) != NULL && subplan->qual == NIL) {
         subplan = outerPlan(subplan);
     }
     if (IsA(subplan, Append)) {
@@ -1789,6 +1789,15 @@ find_modifytable_subplan(ModifyTable* plan, Index rtindex, int subplan_index) {
         return (ForeignScan*)subplan;
     }
     return NULL;
+}
+
+/* A condition that is always false leaves a Result with no scan below it */
+static bool
+is_empty_modify(ModifyTable* plan) {
+    Plan* subplan = outerPlan(plan);
+
+    return IsA(subplan, Result) && outerPlan(subplan) == NULL &&
+           ((Result*)subplan)->resconstantqual != NULL;
 }
 
 /*
@@ -1809,6 +1818,11 @@ clickhousePlanDirectModify(
 
     if (operation != CMD_UPDATE && operation != CMD_DELETE) {
         return false;
+    }
+
+    /* Nothing to send: the executor gets no rows from the plan */
+    if (is_empty_modify(plan)) {
+        return true;
     }
 
     /* Local conditions, RETURNING, or UPDATE ... FROM need rows in Postgres */
