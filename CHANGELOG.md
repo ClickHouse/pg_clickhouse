@@ -153,20 +153,22 @@ All notable changes to this project will be documented in this file. It uses the
 *   `INSERT` into a foreign table no longer sends the built-in settings, such
     as `join_use_nulls 1` and `final 1`. ClickHouse applied them to the
     materialized views of the table, which could fail the `INSERT` after
-    storing its rows, or change the rows a view stored ([#601]).
+    storing its rows, or change the rows a view stored ([#634]).
 *   Fixed date and timestamp arithmetic with a computed interval, such as
     `date + n * interval '1 day'`, which added 86400 days per `n`, and errors
     for intervals with months in expressions such as `n * interval '1 month'`.
     Postgres now evaluates these expressions, as well as comparisons with an
-    interval constant that has months or a fraction of a second ([#571]).
+    interval constant that has months or a fraction of a second ([#635]).
 *   Fixed the `http` driver cutting each setting off at about 500 bytes, which
-    could silently change the results of a query ([#520]).
+    could silently change the results of a query ([#640]).
 *   Fixed an invalid `pg_clickhouse.session_settings` value set before the
     library loaded, such as with `ALTER ROLE ... SET`, breaking the session.
     Postgres now warns and uses the default ([#639]).
 *   Fixed `pg_clickhouse.session_settings` and the `settings` options refusing
     a space before a comma, or making the comma part of the next name, when
     the value before it is not quoted ([#639]).
+*   Fixed `string_agg()` with `FILTER`, which failed with a ClickHouse error
+    because the condition was not sent ([#641]).
 
 ### 🚀 Distribution
 
@@ -231,11 +233,11 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#623 Prevent incorrect array_fill pushdown with non-constants or multi-dimensional arrays"
   [#622]: https://github.com/ClickHouse/pg_clickhouse/pull/622
     "ClickHouse/pg_clickhouse#622 Have clickhouse_noop raise error instead of return NULL"
-  [#629]: https://github.com/ClickHouse/pg_clickhouse/issues/629
+  [#629]: https://github.com/ClickHouse/pg_clickhouse/pull/629
     "ClickHouse/pg_clickhouse#629 Find the columns of a filtered FULL JOIN input by table and column"
   [#625]: https://github.com/ClickHouse/pg_clickhouse/pull/625
     "ClickHouse/pg_clickhouse#625 Don't crash on a window function over an aggregate with no GROUP BY"
-  [#630]: https://github.com/ClickHouse/pg_clickhouse/issues/630
+  [#630]: https://github.com/ClickHouse/pg_clickhouse/pull/630
     "ClickHouse/pg_clickhouse#630 Don't cache a failed http server version lookup"
   [#624]: https://github.com/ClickHouse/pg_clickhouse/pull/624
     "ClickHouse/pg_clickhouse#624 Account for collation and encoding in string function pushdown"
@@ -245,14 +247,16 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#631 Reconnect after ClickHouse closes an idle connection"
   [#633]: https://github.com/ClickHouse/pg_clickhouse/pull/633
     "ClickHouse/pg_clickhouse#633 Fix pushdown where ClickHouse only accepts constants"
-  [#601]: https://github.com/ClickHouse/pg_clickhouse/issues/601
-    "ClickHouse/pg_clickhouse#601 INSERT sends the built-in SELECT settings, and ClickHouse applies them to materialized views"
-  [#571]: https://github.com/ClickHouse/pg_clickhouse/issues/571
-    "ClickHouse/pg_clickhouse#571 date + n * interval '1 day' adds 86400 days per n"
-  [#520]: https://github.com/ClickHouse/pg_clickhouse/issues/520
-    "ClickHouse/pg_clickhouse#520 The http driver cuts every setting at about 500 bytes"
+  [#634]: https://github.com/ClickHouse/pg_clickhouse/pull/634
+    "ClickHouse/pg_clickhouse#634 Don't send the built-in settings with INSERT"
+  [#635]: https://github.com/ClickHouse/pg_clickhouse/pull/635
+    "ClickHouse/pg_clickhouse#635 Fix date arithmetic with computed intervals"
+  [#640]: https://github.com/ClickHouse/pg_clickhouse/pull/640
+    "ClickHouse/pg_clickhouse#640 Send long settings in full from the http driver"
   [#639]: https://github.com/ClickHouse/pg_clickhouse/pull/639
     "ClickHouse/pg_clickhouse#639 Fix two session_settings parsing bugs"
+  [#641]: https://github.com/ClickHouse/pg_clickhouse/pull/641
+    "ClickHouse/pg_clickhouse#641 Send the FILTER condition of string_agg"
 
 ## [v0.11.1] — 2026-11-09
 

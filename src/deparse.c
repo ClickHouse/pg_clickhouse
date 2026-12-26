@@ -6808,13 +6808,7 @@ deparseAggref(Aggref* node, deparse_expr_cxt* context) {
             appendStringInfoString(buf, "DISTINCT ");
         }
         deparseExpr((Expr*)((TargetEntry*)linitial(node->args))->expr, context);
-        appendStringInfoChar(buf, ')');
-
-        context->func = cdef;
-        return;
-    }
-
-    if (AGGKIND_IS_ORDERED_SET(node->aggkind)) {
+    } else if (AGGKIND_IS_ORDERED_SET(node->aggkind)) {
         /* Need to emit the parametric args. */
         Assert(!node->aggvariadic);
         Assert(node->aggorder != NIL);
