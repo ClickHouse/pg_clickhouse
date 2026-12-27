@@ -23,15 +23,15 @@ INSERT INTO events_hot VALUES (100,'2024-01-10',5,5), (101,'2024-02-15',15,15);
 SET enable_partitionwise_aggregate = on;
 -- Decomposable aggregates push the cold partial straight to ClickHouse
 EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*), sum(val), min(ts), max(ts) FROM events;
-                                                       QUERY PLAN                                                        
--------------------------------------------------------------------------------------------------------------------------
+                                                                            QUERY PLAN                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count(*), sum(events.val), min(events.ts), max(events.ts)
    ->  Append
          ->  Foreign Scan
                Output: (PARTIAL count(*)), (PARTIAL sum(events.val)), (PARTIAL min(events.ts)), (PARTIAL max(events.ts))
                Relations: Aggregate on (events_cold events)
-               Remote SQL: SELECT count(*), sumOrNull(val), minOrNull(ts), maxOrNull(ts) FROM pwagg_test.events
+               Remote SQL: SELECT count(*), if(count() = 0, NULL, sum(val)), if(count() = 0, NULL, min(ts)), if(count() = 0, NULL, max(ts)) FROM pwagg_test.events
          ->  Partial Aggregate
                Output: PARTIAL count(*), PARTIAL sum(events_1.val), PARTIAL min(events_1.ts), PARTIAL max(events_1.ts)
                ->  Seq Scan on public.events_hot events_1

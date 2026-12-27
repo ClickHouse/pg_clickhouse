@@ -1,0 +1,124 @@
+\unset ECHO
+                                                                                                             guard_remote_sql                                                                                                              
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Remote SQL: SELECT if(count() = 0, NULL, sum(v)), if(count() = 0, NULL, avg(v)), if(count() = 0, NULL, min(day)), if(count() = 0, NULL, max(s)), if(count() = 0, NULL, sum(d)), if(count() = 0, NULL, avg(f)), count(*) FROM guard_test.t
+(1 row)
+
+ sum | avg |    min     | max |  sum  | avg | count 
+-----+-----+------------+-----+-------+-----+-------
+ 100 |  25 | 2025-01-01 | d   | 11.00 |   2 |     4
+(1 row)
+
+                                                                                                             guard_remote_sql                                                                                                              
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Remote SQL: SELECT if(count() = 0, NULL, sum(v)), if(count() = 0, NULL, avg(v)), if(count() = 0, NULL, min(day)), if(count() = 0, NULL, max(s)), if(count() = 0, NULL, sum(d)), if(count() = 0, NULL, avg(f)), count(*) FROM guard_test.t
+(1 row)
+
+ sum | avg |    min     | max |  sum  | avg | count 
+-----+-----+------------+-----+-------+-----+-------
+ 100 |  25 | 2025-01-01 | d   | 11.00 |   2 |     4
+(1 row)
+
+                                                               guard_remote_sql                                                               
+----------------------------------------------------------------------------------------------------------------------------------------------
+ Remote SQL: SELECT if(count() = 0, NULL, sum(v)), if(count() = 0, NULL, sum((v + 1))), if(count() = 0, NULL, sum((v + 2))) FROM guard_test.t
+(1 row)
+
+ sum | sum | sum 
+-----+-----+-----
+ 100 | 104 | 108
+(1 row)
+
+                                                  guard_remote_sql                                                  
+--------------------------------------------------------------------------------------------------------------------
+ Remote SQL: SELECT if(count() = 0, NULL, sum(v)), if(count() = 0, NULL, max(s)) FROM guard_test.t WHERE ((id > 2))
+(1 row)
+
+ sum | max 
+-----+-----
+  70 | d
+(1 row)
+
+                                                 guard_remote_sql                                                 
+------------------------------------------------------------------------------------------------------------------
+ Remote SQL: SELECT if(count() = 0, NULL, sum(v)) FROM guard_test.t HAVING ((if(count() = 0, NULL, sum(v)) > 50))
+(1 row)
+
+ sum 
+-----
+ 100
+(1 row)
+
+ sum | avg | min | max | sum | avg | count 
+-----+-----+-----+-----+-----+-----+-------
+     |     |     |     |     |     |     0
+(1 row)
+
+ sum | avg | min | max | sum | avg | count 
+-----+-----+-----+-----+-----+-----+-------
+     |     |     |     |     |     |     0
+(1 row)
+
+ sum | avg | min | max | sum | avg | count 
+-----+-----+-----+-----+-----+-----+-------
+     |     |     |     |     |     |     0
+(1 row)
+
+                                                                        guard_remote_sql                                                                         
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Remote SQL: SELECT if(count() = 0, NULL, sum(n)), if(count() = 0, NULL, avg(n)), if(count() = 0, NULL, min(n)), if(count() = 0, NULL, max(n)) FROM guard_test.t
+(1 row)
+
+ sum | avg | min | max 
+-----+-----+-----+-----
+  12 |   6 |   5 |   7
+(1 row)
+
+ sum | avg | min | max 
+-----+-----+-----+-----
+     |     |     |    
+(1 row)
+
+ sum | avg | min | max 
+-----+-----+-----+-----
+     |     |     | 
+(1 row)
+
+ sum | avg | min | max 
+-----+-----+-----+-----
+     |     |     | 
+(1 row)
+
+                                             guard_remote_sql                                              
+-----------------------------------------------------------------------------------------------------------
+ Remote SQL: SELECT sumIfOrNull(v,(((id > 100)) > 0)), maxIfOrNull(s,(((id > 100)) > 0)) FROM guard_test.t
+(1 row)
+
+ sum | max 
+-----+-----
+     | 
+(1 row)
+
+                                 guard_remote_sql                                  
+-----------------------------------------------------------------------------------
+ Remote SQL: SELECT sumOrNull(DISTINCT v), avgOrNull(DISTINCT v) FROM guard_test.t
+(1 row)
+
+ sum | avg 
+-----+-----
+ 100 |  25
+(1 row)
+
+                                       guard_remote_sql                                        
+-----------------------------------------------------------------------------------------------
+ Remote SQL: SELECT s, sum(v), min(day) FROM guard_test.t GROUP BY s ORDER BY s ASC NULLS LAST
+(1 row)
+
+ s | sum |    min     
+---+-----+------------
+ a |  10 | 2025-01-01
+ b |  20 | 2025-01-02
+ c |  30 | 2025-01-03
+ d |  40 | 2025-01-04
+(4 rows)
+

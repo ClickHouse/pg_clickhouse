@@ -273,12 +273,12 @@ SELECT sum(b), sum(b) FILTER (WHERE a < 0) FROM t2;
 (1 row)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT sum(d) FROM t4;
-                       QUERY PLAN                       
---------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Foreign Scan
    Output: (sum(d))
    Relations: Aggregate on (t4)
-   Remote SQL: SELECT sumOrNull(d) FROM engines_test.t4
+   Remote SQL: SELECT if(count() = 0, NULL, sum(d)) FROM engines_test.t4
 (4 rows)
 
 SELECT sum(d) FROM t4;

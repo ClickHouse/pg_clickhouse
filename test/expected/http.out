@@ -283,7 +283,7 @@ SELECT * FROM ft1 t1 WHERE t1.c3 = (SELECT MAX(c2) FROM ft2 t2) ORDER BY c1$$);
                                                   remote_sql                                                   
 ---------------------------------------------------------------------------------------------------------------
  SELECT c1, c2, c3, c4, c5, c6, c7, c8 FROM http_test.t1 WHERE ((c3 = {p1:String})) ORDER BY c1 ASC NULLS LAST
- SELECT maxOrNull(c2) FROM http_test.t2
+ SELECT if(count() = 0, NULL, max(c2)) FROM http_test.t2
 (2 rows)
 
 SELECT * FROM ft1 t1 WHERE t1.c3 = (SELECT MAX(c2) FROM ft2 t2) ORDER BY c1;

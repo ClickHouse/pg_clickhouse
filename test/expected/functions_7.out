@@ -2417,12 +2417,12 @@ SELECT a FROM t3 WHERE round((a::numeric) / 3, 2) = 1.67;
 -- round() pushes down over an aggregate.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT round(avg(f64)), avg(f64) FROM t6;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (round(avg(f64))), (avg(f64))
    Relations: Aggregate on (t6)
-   Remote SQL: SELECT round(avgOrNull(f64)), avgOrNull(f64) FROM functions_test.t6
+   Remote SQL: SELECT round(if(count() = 0, NULL, avg(f64))), if(count() = 0, NULL, avg(f64)) FROM functions_test.t6
 (4 rows)
 
 SELECT round(avg(f64)), avg(f64) FROM t6;
@@ -2433,12 +2433,12 @@ SELECT round(avg(f64)), avg(f64) FROM t6;
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT round(avg(f64::numeric), 4), avg(f64::numeric) FROM t6;
-                                                                         QUERY PLAN                                                                         
-------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                          QUERY PLAN                                                                                          
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (round(avg((f64)::numeric), 4)), (avg((f64)::numeric))
    Relations: Aggregate on (t6)
-   Remote SQL: SELECT round(avgOrNull(cast(f64, 'Nullable(Decimal(76, 38))')), 4), avgOrNull(cast(f64, 'Nullable(Decimal(76, 38))')) FROM functions_test.t6
+   Remote SQL: SELECT round(if(count() = 0, NULL, avg(cast(f64, 'Nullable(Decimal(76, 38))'))), 4), if(count() = 0, NULL, avg(cast(f64, 'Nullable(Decimal(76, 38))'))) FROM functions_test.t6
 (4 rows)
 
 SELECT round(avg(f64::numeric), 4), avg(f64::numeric) FROM t6;
@@ -2495,12 +2495,12 @@ SELECT i64 FROM t6 WHERE ceiling(f64) = 20424;
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT floor(avg(f64::numeric)), ceil(avg(f64::numeric)), ceiling(avg(f64::numeric)) FROM t6;
-                                                                                                        QUERY PLAN                                                                                                         
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                  QUERY PLAN                                                                                                                                  
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (floor(avg((f64)::numeric))), (ceil(avg((f64)::numeric))), (ceiling(avg((f64)::numeric)))
    Relations: Aggregate on (t6)
-   Remote SQL: SELECT floor(avgOrNull(cast(f64, 'Nullable(Decimal(76, 38))'))), ceil(avgOrNull(cast(f64, 'Nullable(Decimal(76, 38))'))), ceiling(avgOrNull(cast(f64, 'Nullable(Decimal(76, 38))'))) FROM functions_test.t6
+   Remote SQL: SELECT floor(if(count() = 0, NULL, avg(cast(f64, 'Nullable(Decimal(76, 38))')))), ceil(if(count() = 0, NULL, avg(cast(f64, 'Nullable(Decimal(76, 38))')))), ceiling(if(count() = 0, NULL, avg(cast(f64, 'Nullable(Decimal(76, 38))')))) FROM functions_test.t6
 (4 rows)
 
 SELECT floor(avg(f64::numeric)), ceil(avg(f64::numeric)), ceiling(avg(f64::numeric)) FROM t6;

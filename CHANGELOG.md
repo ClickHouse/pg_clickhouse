@@ -50,6 +50,11 @@ All notable changes to this project will be documented in this file. It uses the
     uses TLS whenever `tls_server_name` is set. Both drivers now accept an
     IPv6 address in `host` and `tls_server_name` with or without brackets, as
     in `[::1]` or `::1` ([#462]).
+*   Ungrouped `sum()`, `avg()`, `min()`, and `max()` now run in ClickHouse as
+    `if(count() = 0, NULL, sum(x))` in place of `sumOrNull(x)`. ClickHouse can
+    answer the plain functions from the metadata and statistics of its data
+    parts, such as the minimum and maximum of a key column, without reading
+    the table, but not their `-OrNull` forms. Results are the same ([#643]).
 
 ### 🐞 Bug Fixes
 
@@ -266,6 +271,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#642 Fix CASE on a boolean value"
   [#637]: https://github.com/ClickHouse/pg_clickhouse/pull/637
     "ClickHouse/pg_clickhouse#637 Allow UPDATE and DELETE with an always-false condition"
+  [#643]: https://github.com/ClickHouse/pg_clickhouse/pull/643
+    "ClickHouse/pg_clickhouse#643 Use if(count() = 0, NULL, sum(x)) for ungrouped aggregates"
 
 ## [v0.11.1] — 2026-11-09
 

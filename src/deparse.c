@@ -6715,6 +6715,33 @@ agg_needs_or_null(Aggref* node, deparse_expr_cxt* context) {
 }
 
 /*
+ * ClickHouse can answer the plain functions sum, avg, min, and max without
+ * reading the table, from the metadata and statistics of its data parts and
+ * from projections, but not their -OrNull forms
+ * (https://github.com/ClickHouse/ClickHouse/issues/142376). Without GROUP BY,
+ * if(count() = 0, NULL, sum(x)) has the same value and type as sumOrNull(x),
+ * and keeps those shortcuts. The check is redundant for a Nullable argument but
+ * harmless. Leave FILTER, DISTINCT, merging aggregate states, and
+ * CollapsingMergeTree sign handling to the -OrNull form.
+ */
+static bool
+agg_uses_count_guard(Aggref* node, const char* name, deparse_expr_cxt* context) {
+    Query* query              = context->root->parse;
+    CHFdwRelationInfo* fpinfo = context->scanrel->fdw_private;
+
+    if (node->aggfilter || node->aggdistinct != NIL || node->aggorder != NIL ||
+        node->aggvariadic || query->groupClause != NIL || query->groupingSets != NIL ||
+        fpinfo->ch_table_engine == CH_COLLAPSING_MERGE_TREE) {
+        return false;
+    }
+
+    return chfdw_is_builtin(node->aggfnoid) &&
+           (strcmp(name, "sum") == 0 || strcmp(name, "avg") == 0 ||
+            strcmp(name, "min") == 0 || strcmp(name, "max") == 0) &&
+           !aggref_on_aggregate_function(node, context);
+}
+
+/*
  * Deparse an Aggref node.
  */
 static void
@@ -6746,6 +6773,13 @@ deparseAggref(Aggref* node, deparse_expr_cxt* context) {
     /* Check if need to print expand VARIADIC (cf. ruleutils.c) */
     use_variadic = node->aggvariadic;
 
+    bool merge       = aggref_on_aggregate_function(node, context);
+    bool or_null     = agg_needs_or_null(node, context);
+    bool count_guard = or_null && agg_uses_count_guard(node, name, context);
+    if (count_guard) {
+        appendStringInfoString(buf, "if(count() = 0, NULL, ");
+    }
+
     /* Find aggregate name from aggfnoid which is a pg_proc entry */
     cdef          = context->func;
     context->func = appendFunctionName(node->aggfnoid, context);
@@ -6755,8 +6789,6 @@ deparseAggref(Aggref* node, deparse_expr_cxt* context) {
         sign_count_filter = true;
     }
 
-    bool merge   = aggref_on_aggregate_function(node, context);
-    bool or_null = agg_needs_or_null(node, context);
     if (merge) {
         appendStringInfoString(buf, "Merge");
     }
@@ -6776,7 +6808,7 @@ deparseAggref(Aggref* node, deparse_expr_cxt* context) {
         appendStringInfoString(buf, "If");
     }
 
-    if (or_null && !merge) {
+    if (or_null && !merge && !count_guard) {
         appendStringInfoString(buf, "OrNull");
     }
 
@@ -6951,6 +6983,10 @@ deparseAggref(Aggref* node, deparse_expr_cxt* context) {
     }
 
     while (brcount--) {
+        appendStringInfoChar(buf, ')');
+    }
+
+    if (count_guard) {
         appendStringInfoChar(buf, ')');
     }
 

@@ -64,7 +64,7 @@ ORDER BY item_id$$);
                                                       remote_sql                                                      
 ----------------------------------------------------------------------------------------------------------------------
  SELECT item_id, price FROM subplan_test.items WHERE ((price > {p1:Decimal(76, 38)})) ORDER BY item_id ASC NULLS LAST
- SELECT avgOrNull(price) FROM subplan_test.items
+ SELECT if(count() = 0, NULL, avg(price)) FROM subplan_test.items
 (2 rows)
 
 SELECT item_id, price FROM items
@@ -84,10 +84,10 @@ SELECT s.sale_id, s.amount FROM sales s
 WHERE s.amount > (SELECT 1.5 * avg(s2.amount) FROM sales s2
                   WHERE s2.item_id = s.item_id)
 ORDER BY s.sale_id$$);
-                                                                                                      remote_sql                                                                                                       
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- SELECT sale_id, amount FROM subplan_test.sales r1 WHERE ((r1.amount > (SELECT (1.5 * avgOrNull(q1_1.amount)) FROM subplan_test.sales q1_1 WHERE ((q1_1.item_id = (r1.item_id)))))) ORDER BY r1.sale_id ASC NULLS LAST
- SELECT (1.5 * avgOrNull(amount)) FROM subplan_test.sales WHERE ((item_id = {p1:Int32}))
+                                                                                                               remote_sql                                                                                                               
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ SELECT sale_id, amount FROM subplan_test.sales r1 WHERE ((r1.amount > (SELECT (1.5 * if(count() = 0, NULL, avg(q1_1.amount))) FROM subplan_test.sales q1_1 WHERE ((q1_1.item_id = (r1.item_id)))))) ORDER BY r1.sale_id ASC NULLS LAST
+ SELECT (1.5 * if(count() = 0, NULL, avg(amount))) FROM subplan_test.sales WHERE ((item_id = {p1:Int32}))
 (2 rows)
 
 SELECT s.sale_id, s.amount FROM sales s
@@ -109,9 +109,9 @@ WHERE i.item_id = s.item_id
   AND s.amount = (SELECT max(s2.amount) FROM sales s2
                   WHERE s2.item_id = i.item_id)
 ORDER BY i.item_id$$);
-                                                                                                                                         remote_sql                                                                                                                                         
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- SELECT r1.item_id, r2.amount FROM  subplan_test.items r1 ALL INNER JOIN subplan_test.sales r2 ON (((r1.item_id = r2.item_id))) WHERE (((SELECT maxOrNull(q1_1.amount) FROM subplan_test.sales q1_1 WHERE ((q1_1.item_id = (r1.item_id)))) = r2.amount)) ORDER BY r1.item_id ASC NULLS LAST
+                                                                                                                                                 remote_sql                                                                                                                                                  
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ SELECT r1.item_id, r2.amount FROM  subplan_test.items r1 ALL INNER JOIN subplan_test.sales r2 ON (((r1.item_id = r2.item_id))) WHERE (((SELECT if(count() = 0, NULL, max(q1_1.amount)) FROM subplan_test.sales q1_1 WHERE ((q1_1.item_id = (r1.item_id)))) = r2.amount)) ORDER BY r1.item_id ASC NULLS LAST
 (1 row)
 
 SELECT i.item_id, s.amount FROM items i, sales s
@@ -186,7 +186,7 @@ ORDER BY value DESC$$);
                                                                               remote_sql                                                                               
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------
  SELECT grp, sum((price * qty)) FROM subplan_test.items GROUP BY grp HAVING ((sum((price * qty)) > {p1:Decimal(76, 38)})) ORDER BY sum((price * qty)) DESC NULLS FIRST
- SELECT (sumOrNull((price * qty)) * 0.2) FROM subplan_test.items
+ SELECT (if(count() = 0, NULL, sum((price * qty))) * 0.2) FROM subplan_test.items
 (2 rows)
 
 SELECT grp, sum(price * qty) AS value FROM items
@@ -210,8 +210,8 @@ ORDER BY item_id$$);
                                                   remote_sql                                                   
 ---------------------------------------------------------------------------------------------------------------
  SELECT item_id FROM subplan_test.items WHERE ((price > {p1:Decimal(76, 38)})) ORDER BY item_id ASC NULLS LAST
- SELECT avgOrNull(price) FROM subplan_test.items WHERE ((qty > {p1:Decimal(76, 38)}))
- SELECT avgOrNull(qty) FROM subplan_test.items
+ SELECT if(count() = 0, NULL, avg(price)) FROM subplan_test.items WHERE ((qty > {p1:Decimal(76, 38)}))
+ SELECT if(count() = 0, NULL, avg(qty)) FROM subplan_test.items
 (3 rows)
 
 SELECT item_id FROM items
@@ -257,10 +257,10 @@ SELECT v.sale_id, v.amount FROM sales_v v
 WHERE v.amount > (SELECT 1.5 * avg(v2.amount) FROM sales_v v2
                   WHERE v2.item_id = v.item_id)
 ORDER BY v.sale_id$$);
-                                                                                                      remote_sql                                                                                                       
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- SELECT sale_id, amount FROM subplan_test.sales r1 WHERE ((r1.amount > (SELECT (1.5 * avgOrNull(q1_1.amount)) FROM subplan_test.sales q1_1 WHERE ((q1_1.item_id = (r1.item_id)))))) ORDER BY r1.sale_id ASC NULLS LAST
- SELECT (1.5 * avgOrNull(amount)) FROM subplan_test.sales WHERE ((item_id = {p1:Int32}))
+                                                                                                               remote_sql                                                                                                               
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ SELECT sale_id, amount FROM subplan_test.sales r1 WHERE ((r1.amount > (SELECT (1.5 * if(count() = 0, NULL, avg(q1_1.amount))) FROM subplan_test.sales q1_1 WHERE ((q1_1.item_id = (r1.item_id)))))) ORDER BY r1.sale_id ASC NULLS LAST
+ SELECT (1.5 * if(count() = 0, NULL, avg(amount))) FROM subplan_test.sales WHERE ((item_id = {p1:Int32}))
 (2 rows)
 
 SELECT v.sale_id, v.amount FROM sales_v v
