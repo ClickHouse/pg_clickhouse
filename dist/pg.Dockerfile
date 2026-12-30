@@ -4,7 +4,6 @@ ARG BASE=postgres
 FROM $BASE AS build
 
 WORKDIR /work
-COPY . .
 RUN apt-get update && apt-get install -y --no-install-recommends \
     postgresql-server-dev-$PG_MAJOR \
     libcurl4-openssl-dev \
@@ -19,6 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     unzip \
     g++
 
+COPY . .
 RUN make && make install DESTDIR=/dest
 
 # Build the latest stable version of the re2 extension.

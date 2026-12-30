@@ -65,15 +65,15 @@ jobs:
           # Later releases of vector need Postgres 15
           VECTOR: ${{ matrix.pg == '14' && 'vector=0.8.7' || 'vector' }}
         run: |
-          pgxn install re2 --nosudo --pg_config "$PG_CONFIG"
-          env MAKEFLAGS=OPTFLAGS= pgxn install "$VECTOR" --nosudo --pg_config "$PG_CONFIG"
+          env MAKEFLAGS="-j$(nproc)" pgxn install re2 --nosudo --pg_config "$PG_CONFIG"
+          env MAKEFLAGS="-j$(nproc) OPTFLAGS=" pgxn install "$VECTOR" --nosudo --pg_config "$PG_CONFIG"
       - name: Start ClickHouse
         run: sudo .github/ubuntu/clickhouse.sh
       - name: Start Postgres
         id: start
         run: dev/sanitizers.sh start "$PG_PREFIX" "$PGDATA"
       - name: Build
-        run: make
+        run: make -j$(nproc)
       - name: Install
         run: make install
       - name: Test

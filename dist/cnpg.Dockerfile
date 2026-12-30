@@ -7,7 +7,6 @@ ARG PG_MAJOR
 USER 0
 
 WORKDIR /work
-COPY . .
 RUN set -eux && \
 	# Initial system libraries
 	ldconfig -p | awk '{print $NF}' | grep '^/' | sort | uniq > /tmp/base-image-libs.out && \
@@ -23,6 +22,7 @@ RUN set -eux && \
     libicu-dev \
     g++
 
+COPY . .
 RUN make && make install DESTDIR=/dest
 
 # Gather dependent system libraries and their licenses; based on

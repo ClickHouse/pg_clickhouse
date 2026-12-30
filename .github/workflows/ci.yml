@@ -5,6 +5,9 @@ on:
   pull_request:
   schedule:
     - cron: "0 12 10 * *" # Monthly at noon on the tenth
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 
