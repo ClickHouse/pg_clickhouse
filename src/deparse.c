@@ -1811,6 +1811,12 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
     } break;
     case T_CoerceViaIO: {
         CoerceViaIO* me = (CoerceViaIO*)node;
+        Oid argtype     = exprType((Node*)me->arg);
+
+        /* ClickHouse cannot print JSON the way PostgreSQL does, {"k": 1} */
+        if (argtype == JSONBOID || argtype == JSONOID) {
+            return false;
+        }
 
         if (!foreign_expr_walker((Node*)me->arg, glob_cxt, EXPR_CTX_EXACT)) {
             return false;
@@ -4517,43 +4523,84 @@ deparseSubscriptingRef(SubscriptingRef* node, deparse_expr_cxt* context) {
 }
 
 /*
- * Deparse a JSON path, as found by json_path(), into ClickHouse JSON dot
- * notation. Return false if node is not a path.
+ * Append col."k1"."k2", or the sub-object col.^"k1"."k2" for subobject.
+ */
+static void
+deparseJsonPathKeys(Var* col, List* keys, bool subobject, deparse_expr_cxt* context) {
+    StringInfo buf = context->buf;
+    ListCell* lc;
+
+    deparseExpr((Expr*)col, context);
+    foreach (lc, keys) {
+        appendStringInfoString(
+            buf, foreach_current_index(lc) == 0 && subobject ? ".^" : "."
+        );
+        appendStringInfoString(buf, pgch_quote_ch_ident(lfirst(lc)));
+    }
+}
+
+/*
+ * Deparse a JSON path, as found by json_path(): ->>, #>>, ->, #>,
+ * jsonb_extract_path[_text]() and jsonb subscripts, chained in any order.
+ * Return false if node is not a path.
  *
- *   col ->> 'k1'                             → col."k1"
- *   col #>> '{k1,k2}'                        → col."k1"."k2"
- *   (col -> 'k1') ->> 'k2'                   → col."k1"."k2"
- *   jsonb_extract_path_text(col, 'k1', 'k2') → col."k1"."k2"
- *   col -> 'k1', col['k1'], col #> '{k1}'    → toJSONString(col."k1")
- *   col #>> '{}'                             → toJSONString(col)
+ * A path value is Dynamic, which ClickHouse compares in the type the value
+ * has in the row and string functions and GROUP BY reject, so convert it to
+ * text or JSON text. A key holding an object is not a path value but a
+ * sub-object, col.^key, which is {} when the key is missing (ClickHouse
+ * drops empty objects and JSON nulls on insert, so {} means missing):
  *
- * A path that returns JSON wraps in toJSONString(), and so does an empty one:
- * the bare column is JSON, not text.
+ *   col ->> 'k' → multiIf(isNull(col.k), nullIf(toJSONString(col.^k), '{}'),
+ *                         startsWith(dynamicType(CAST(col.k AS Dynamic)),
+ *                                    'Array('), toJSONString(col.k),
+ *                         toString(col.k))
+ *   col -> 'k'  → multiIf(isNull(col.k), nullIf(toJSONString(col.^k), '{}'),
+ *                         toJSONString(col.k))
+ *   col #>> '{}' → toJSONString(col)
+ *
+ * (col -> 'a') ->> 'b' is col with keys a, b, as col #>> '{a,b}'. The CAST
+ * takes typed paths, JSON(k String), which are not Dynamic.
+ *
+ * Arrays and objects come back as compact JSON, [1,2], where PostgreSQL
+ * prints [1, 2]; that matters only when comparing them as text.
  */
 static bool
 deparseJsonPath(Node* node, deparse_expr_cxt* context) {
     StringInfo buf = context->buf;
     List* keys     = NIL;
     Var* col       = json_path(node, &keys);
-    ListCell* lc;
-    bool wrap;
+    bool as_json;
 
     if (col == NULL) {
         return false;
     }
-    wrap = exprType(node) != TEXTOID || keys == NIL;
-
-    if (wrap) {
+    if (keys == NIL) {
         appendStringInfoString(buf, "toJSONString(");
+        deparseExpr((Expr*)col, context);
+        appendStringInfoChar(buf, ')');
+        return true;
     }
-    deparseExpr((Expr*)col, context);
-    foreach (lc, keys) {
-        appendStringInfoChar(buf, '.');
-        appendStringInfoString(buf, pgch_quote_ch_ident(lfirst(lc)));
+    as_json = exprType(node) != TEXTOID;
+
+    appendStringInfoString(buf, "multiIf(isNull(");
+    deparseJsonPathKeys(col, keys, false, context);
+    appendStringInfoString(buf, "), nullIf(toJSONString(");
+    deparseJsonPathKeys(col, keys, true, context);
+    appendStringInfoString(buf, "), '{}'), ");
+    if (!as_json) {
+        appendStringInfoString(buf, "startsWith(dynamicType(CAST(");
+        deparseJsonPathKeys(col, keys, false, context);
+        appendStringInfoString(buf, " AS Dynamic)), 'Array('), ");
     }
-    if (wrap) {
+    appendStringInfoString(buf, "toJSONString(");
+    deparseJsonPathKeys(col, keys, false, context);
+    appendStringInfoChar(buf, ')');
+    if (!as_json) {
+        appendStringInfoString(buf, ", toString(");
+        deparseJsonPathKeys(col, keys, false, context);
         appendStringInfoChar(buf, ')');
     }
+    appendStringInfoChar(buf, ')');
     return true;
 }
 

@@ -73,11 +73,11 @@ SELECT * FROM json_coldef_http.things ORDER BY id;
 -- ORDER BY with jsonb ->> pushdown.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_coldef_http.things ORDER BY data ->> 'name';
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                                                                                                             QUERY PLAN                                                                                                                             
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_coldef_http.things
    Output: id, data, (data ->> 'name'::text)
-   Remote SQL: SELECT id, data FROM json_coldef_test.things ORDER BY data.name ASC NULLS LAST
+   Remote SQL: SELECT id, data FROM json_coldef_test.things ORDER BY multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) ASC NULLS LAST
 (3 rows)
 
 SELECT * FROM json_coldef_http.things ORDER BY data ->> 'name';
@@ -91,11 +91,11 @@ SELECT * FROM json_coldef_http.things ORDER BY data ->> 'name';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_coldef_bin.things ORDER BY data ->> 'name';
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                                                                                                             QUERY PLAN                                                                                                                             
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_coldef_bin.things
    Output: id, data, (data ->> 'name'::text)
-   Remote SQL: SELECT id, data FROM json_coldef_test.things ORDER BY data.name ASC NULLS LAST
+   Remote SQL: SELECT id, data FROM json_coldef_test.things ORDER BY multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) ASC NULLS LAST
 (3 rows)
 
 SELECT * FROM json_coldef_bin.things ORDER BY data ->> 'name';
