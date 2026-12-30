@@ -135,9 +135,121 @@ SELECT id FROM nums WHERE |/ f64 = 2;
   2
 (1 row)
 
+-- Map or keep local builtin operators that ClickHouse lacks.
+CALL clickhouse_perform('operators_admin', $$
+    CREATE TABLE operators_test.op (
+        id Int32, s String, c String, n Decimal(10, 2), x Int32, a Array(Int32), ip IPv4
+    ) ENGINE = MergeTree ORDER BY id
+$$);
+CALL clickhouse_perform('operators_admin', $$
+    INSERT INTO operators_test.op VALUES
+        (1, 'hello', 'a', 2.00, 3, [1, 2], '10.0.0.1'),
+        (2, 'world', 'b', 3.00, 4, [], '192.168.1.5')
+$$);
+CREATE FOREIGN TABLE op (
+    id int, s text, c char(2), n numeric(10, 2), x int, a int[], ip inet
+) SERVER operators_loopback;
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM op WHERE s ^@ 'he' AND s ~<~ 'i' AND s ~<=~ 'i' AND s ~>=~ 'a' AND s ~>~ 'a';
+                                                                                  QUERY PLAN                                                                                  
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan on public.op
+   Output: id
+   Remote SQL: SELECT id FROM operators_test.op WHERE (startsWith(s, 'he')) AND (less(s, 'i')) AND (lessOrEquals(s, 'i')) AND (greaterOrEquals(s, 'a')) AND (greater(s, 'a'))
+(3 rows)
+
+SELECT id FROM op WHERE s ^@ 'he' AND s ~<~ 'i' AND s ~<=~ 'i' AND s ~>=~ 'a' AND s ~>~ 'a';
+ id 
+----
+  1
+(1 row)
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM op WHERE a || x = ARRAY[1, 2, 3] AND a || ARRAY[9] = ARRAY[1, 2, 9];
+                                                          QUERY PLAN                                                          
+------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan on public.op
+   Output: id
+   Remote SQL: SELECT id FROM operators_test.op WHERE ((arrayPushBack(a, x) = [1,2,3])) AND ((arrayConcat(a, [9]) = [1,2,9]))
+(3 rows)
+
+SELECT id FROM op WHERE a || x = ARRAY[1, 2, 3] AND a || ARRAY[9] = ARRAY[1, 2, 9];
+ id 
+----
+  1
+(1 row)
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM op WHERE n ^ 2 = 4 AND x || a = ARRAY[3, 1, 2] AND c ~<~ 'b';
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan on public.op
+   Output: id
+   Filter: ((op.c ~<~ 'b'::bpchar) AND ((op.n ^ '2'::numeric) = '4'::numeric) AND ((op.x || op.a) = '{3,1,2}'::integer[]))
+   Remote SQL: SELECT id, c, n, x, a FROM operators_test.op
+(4 rows)
+
+SELECT id FROM op WHERE n ^ 2 = 4 AND x || a = ARRAY[3, 1, 2] AND c ~<~ 'b';
+ id 
+----
+  1
+(1 row)
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM op WHERE ip << '10.0.0.0/8' OR ip && '192.168.0.0/16' OR ip + 1 = '10.0.0.2';
+                                                          QUERY PLAN                                                          
+------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan on public.op
+   Output: id
+   Filter: ((op.ip << '10.0.0.0/8'::inet) OR (op.ip && '192.168.0.0/16'::inet) OR ((op.ip + '1'::bigint) = '10.0.0.2'::inet))
+   Remote SQL: SELECT id, ip FROM operators_test.op
+(4 rows)
+
+SELECT id FROM op WHERE ip << '10.0.0.0/8' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+SELECT id FROM op WHERE ip <<= '10.0.0.0/8' OR ip >>= '192.168.1.5' ORDER BY id;
+ id 
+----
+  1
+  2
+(2 rows)
+
+SELECT id FROM op WHERE ip && '192.168.0.0/16' ORDER BY id;
+ id 
+----
+  2
+(1 row)
+
+SELECT id FROM op WHERE ip + 1 = '10.0.0.2' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM op WHERE ip = '10.0.0.1';
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
+ Foreign Scan on public.op
+   Output: id
+   Remote SQL: SELECT id FROM operators_test.op WHERE ((ip = '10.0.0.1'))
+(3 rows)
+
+SELECT id FROM op WHERE ip = '10.0.0.1';
+ id 
+----
+  1
+(1 row)
+
 CALL clickhouse_perform('operators_admin', 'DROP DATABASE operators_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER operators_loopback;
 DROP SERVER operators_loopback CASCADE;
-NOTICE:  drop cascades to foreign table nums
+NOTICE:  drop cascades to 2 other objects
+DETAIL:  drop cascades to foreign table nums
+drop cascades to foreign table op
 DROP USER MAPPING FOR CURRENT_USER SERVER operators_admin;
 DROP SERVER operators_admin;

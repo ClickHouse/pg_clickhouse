@@ -776,6 +776,35 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props #> '{address}', 'city') = 'Paris';
 SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props #> '{address}', 'city') = 'Paris';
 
+-- A JSON column whose keys hold values of different types.
+CALL clickhouse_perform('json_admin', $$
+    CREATE TABLE json_test.mixed (id Int32, j JSON) ENGINE = MergeTree ORDER BY id
+$$);
+CALL clickhouse_perform('json_admin', $$
+    INSERT INTO json_test.mixed VALUES
+        (1, '{"a": 1, "b": "x", "c": {"d": "e"}, "f": true, "s": "a/b"}'),
+        (2, '{"a": "1", "b": "y", "f": false}'),
+        (3, '{"a": 2.5, "b": ["x"]}')
+$$);
+CREATE FOREIGN TABLE json_bin.mixed (id integer, j jsonb)
+    SERVER binary_json_loopback OPTIONS (table_name 'mixed');
+CREATE FOREIGN TABLE json_http.mixed (id integer, j jsonb)
+    SERVER http_json_loopback OPTIONS (table_name 'mixed');
+
+-- jsonb operators without a ClickHouse counterpart and a key that is not a
+-- constant evaluate locally (#574).
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.mixed WHERE j < '{"b": "x"}'::jsonb;
+SELECT id FROM json_bin.mixed WHERE j < '{"b": "x"}'::jsonb ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j @> '{"b": "x"}' ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j ? 'c' ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j - 'a' - 'c' - 's' = '{"b": "x", "f": true}' ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j || '{"g": "h"}' = '{"a": "1", "b": "y", "f": false, "g": "h"}' ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j -> 's' = '"a/b"' ORDER BY id;
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.mixed WHERE j -> (id::text) IS NULL;
+SELECT id FROM json_bin.mixed WHERE j -> (id::text) IS NULL ORDER BY id;
+
 CALL clickhouse_perform('json_admin', 'DROP DATABASE json_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER binary_json_loopback;
 DROP USER MAPPING FOR CURRENT_USER SERVER http_json_loopback;

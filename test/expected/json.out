@@ -733,12 +733,13 @@ SELECT data -> 'name' FROM json_bin.json_things ORDER BY id;
 -- WHERE clause with jsonb -> equality must be pushed down.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"';
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                          QUERY PLAN                           
+---------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.name) = '"widget"'))
-(3 rows)
+   Filter: ((things.data -> 'name'::text) = '"widget"'::jsonb)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"';
  id |                             data                              
@@ -748,12 +749,13 @@ SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things WHERE data -> 'name' = '"widget"';
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                          QUERY PLAN                           
+---------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.name) = '"widget"'))
-(3 rows)
+   Filter: ((things.data -> 'name'::text) = '"widget"'::jsonb)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_bin.things WHERE data -> 'name' = '"widget"';
  id |                             data                              
@@ -795,12 +797,13 @@ SELECT * FROM json_bin.json_things WHERE (data -> 'name')::text = '"widget"';
 -- WHERE clause with jsonb -> JSON boolean literal must push down.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things WHERE data -> 'stocked' = 'true'::jsonb;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.stocked) = 'true'))
-(3 rows)
+   Filter: ((things.data -> 'stocked'::text) = 'true'::jsonb)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_http.things WHERE data -> 'stocked' = 'true'::jsonb ORDER BY id;
  id |                              data                               
@@ -813,12 +816,13 @@ SELECT * FROM json_http.things WHERE data -> 'stocked' = 'true'::jsonb ORDER BY 
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things WHERE data -> 'stocked' = 'true'::jsonb;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.stocked) = 'true'))
-(3 rows)
+   Filter: ((things.data -> 'stocked'::text) = 'true'::jsonb)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_bin.things WHERE data -> 'stocked' = 'true'::jsonb ORDER BY id;
  id |                              data                               
@@ -870,12 +874,13 @@ SELECT * FROM json_bin.json_things WHERE (data -> 'stocked')::text = 'true' ORDE
 -- result is a proper JSON value (->, unlike ->>, returns jsonb).
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"'::jsonb;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                          QUERY PLAN                           
+---------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.name) = '"widget"'))
-(3 rows)
+   Filter: ((things.data -> 'name'::text) = '"widget"'::jsonb)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"'::jsonb;
  id |                             data                              
@@ -885,12 +890,13 @@ SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"'::jsonb;
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things WHERE data -> 'name' = '"widget"'::jsonb;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                          QUERY PLAN                           
+---------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.name) = '"widget"'))
-(3 rows)
+   Filter: ((things.data -> 'name'::text) = '"widget"'::jsonb)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_bin.things WHERE data -> 'name' = '"widget"'::jsonb;
  id |                             data                              
@@ -1527,12 +1533,13 @@ INSERT INTO json_http.special_keys
 VALUES (3, '{"back\\nslash": "bsn", "trailing\\": "tbs"}');
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.special_keys WHERE data['back\nslash'] = '"bsn"';
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                             QUERY PLAN                              
+---------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id
-   Remote SQL: SELECT id FROM json_test.special_keys WHERE ((toJSONString(data."back\\nslash") = '"bsn"'))
-(3 rows)
+   Filter: (special_keys.data['back\nslash'::text] = '"bsn"'::jsonb)
+   Remote SQL: SELECT id, data FROM json_test.special_keys
+(4 rows)
 
 SELECT id FROM json_http.special_keys WHERE data['back\nslash'] = '"bsn"';
  id 
@@ -1745,12 +1752,13 @@ SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props, 'address', '
 -- WHERE: jsonb_extract_path pushes down with toJSONString wrapping.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE jsonb_extract_path(props, 'address', 'city') = '"Paris"'::jsonb;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
-(3 rows)
+   Filter: (jsonb_extract_path(events.props, VARIADIC '{address,city}'::text[]) = '"Paris"'::jsonb)
+   Remote SQL: SELECT id, props FROM json_test.events
+(4 rows)
 
 SELECT id FROM json_http.events WHERE jsonb_extract_path(props, 'address', 'city') = '"Paris"'::jsonb;
  id 
@@ -1760,12 +1768,13 @@ SELECT id FROM json_http.events WHERE jsonb_extract_path(props, 'address', 'city
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE jsonb_extract_path(props, 'address', 'city') = '"Paris"'::jsonb;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
-(3 rows)
+   Filter: (jsonb_extract_path(events.props, VARIADIC '{address,city}'::text[]) = '"Paris"'::jsonb)
+   Remote SQL: SELECT id, props FROM json_test.events
+(4 rows)
 
 SELECT id FROM json_bin.events WHERE jsonb_extract_path(props, 'address', 'city') = '"Paris"'::jsonb;
  id 
@@ -1776,12 +1785,13 @@ SELECT id FROM json_bin.events WHERE jsonb_extract_path(props, 'address', 'city'
 -- WHERE: chained jsonb subscripts push down as dot notation.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE props['address']['city'] = '"Paris"';
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
-(3 rows)
+   Filter: (events.props['address'::text]['city'::text] = '"Paris"'::jsonb)
+   Remote SQL: SELECT id, props FROM json_test.events
+(4 rows)
 
 SELECT id FROM json_http.events WHERE props['address']['city'] = '"Paris"';
  id 
@@ -1791,12 +1801,13 @@ SELECT id FROM json_http.events WHERE props['address']['city'] = '"Paris"';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE props['address']['city'] = '"Paris"';
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
-(3 rows)
+   Filter: (events.props['address'::text]['city'::text] = '"Paris"'::jsonb)
+   Remote SQL: SELECT id, props FROM json_test.events
+(4 rows)
 
 SELECT id FROM json_bin.events WHERE props['address']['city'] = '"Paris"';
  id 
@@ -2177,12 +2188,13 @@ SELECT id FROM json_http.events WHERE props #>> '{address,city}' = 'Paris';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE props #> '{address,city}' = '"Paris"'::jsonb;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
-(3 rows)
+   Filter: ((events.props #> '{address,city}'::text[]) = '"Paris"'::jsonb)
+   Remote SQL: SELECT id, props FROM json_test.events
+(4 rows)
 
 SELECT id FROM json_http.events WHERE props #> '{address,city}' = '"Paris"'::jsonb;
  id 
@@ -2207,12 +2219,13 @@ SELECT id FROM json_bin.events WHERE props #>> '{address,city}' = 'Paris';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE props #> '{address,city}' = '"Paris"'::jsonb;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
-(3 rows)
+   Filter: ((events.props #> '{address,city}'::text[]) = '"Paris"'::jsonb)
+   Remote SQL: SELECT id, props FROM json_test.events
+(4 rows)
 
 SELECT id FROM json_bin.events WHERE props #> '{address,city}' = '"Paris"'::jsonb;
  id 
@@ -2419,22 +2432,103 @@ SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props #> '{address}
   1
 (1 row)
 
+-- A JSON column whose keys hold values of different types.
+CALL clickhouse_perform('json_admin', $$
+    CREATE TABLE json_test.mixed (id Int32, j JSON) ENGINE = MergeTree ORDER BY id
+$$);
+CALL clickhouse_perform('json_admin', $$
+    INSERT INTO json_test.mixed VALUES
+        (1, '{"a": 1, "b": "x", "c": {"d": "e"}, "f": true, "s": "a/b"}'),
+        (2, '{"a": "1", "b": "y", "f": false}'),
+        (3, '{"a": 2.5, "b": ["x"]}')
+$$);
+CREATE FOREIGN TABLE json_bin.mixed (id integer, j jsonb)
+    SERVER binary_json_loopback OPTIONS (table_name 'mixed');
+CREATE FOREIGN TABLE json_http.mixed (id integer, j jsonb)
+    SERVER http_json_loopback OPTIONS (table_name 'mixed');
+-- jsonb operators without a ClickHouse counterpart and a key that is not a
+-- constant evaluate locally (#574).
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.mixed WHERE j < '{"b": "x"}'::jsonb;
+                   QUERY PLAN                    
+-------------------------------------------------
+ Foreign Scan on json_bin.mixed
+   Output: id
+   Filter: (mixed.j < '{"b": "x"}'::jsonb)
+   Remote SQL: SELECT id, j FROM json_test.mixed
+(4 rows)
+
+SELECT id FROM json_bin.mixed WHERE j < '{"b": "x"}'::jsonb ORDER BY id;
+ id 
+----
+(0 rows)
+
+SELECT id FROM json_bin.mixed WHERE j @> '{"b": "x"}' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+SELECT id FROM json_bin.mixed WHERE j ? 'c' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+SELECT id FROM json_bin.mixed WHERE j - 'a' - 'c' - 's' = '{"b": "x", "f": true}' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+SELECT id FROM json_bin.mixed WHERE j || '{"g": "h"}' = '{"a": "1", "b": "y", "f": false, "g": "h"}' ORDER BY id;
+ id 
+----
+  2
+(1 row)
+
+SELECT id FROM json_bin.mixed WHERE j -> 's' = '"a/b"' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.mixed WHERE j -> (id::text) IS NULL;
+                    QUERY PLAN                     
+---------------------------------------------------
+ Foreign Scan on json_bin.mixed
+   Output: id
+   Filter: ((mixed.j -> (mixed.id)::text) IS NULL)
+   Remote SQL: SELECT id, j FROM json_test.mixed
+(4 rows)
+
+SELECT id FROM json_bin.mixed WHERE j -> (id::text) IS NULL ORDER BY id;
+ id 
+----
+  1
+  2
+  3
+(3 rows)
+
 CALL clickhouse_perform('json_admin', 'DROP DATABASE json_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER binary_json_loopback;
 DROP USER MAPPING FOR CURRENT_USER SERVER http_json_loopback;
 DROP SERVER binary_json_loopback CASCADE;
-NOTICE:  drop cascades to 6 other objects
+NOTICE:  drop cascades to 7 other objects
 DETAIL:  drop cascades to foreign table json_bin.things
 drop cascades to foreign table json_bin.json_things
 drop cascades to foreign table json_bin.special_keys
 drop cascades to foreign table json_bin.json_special_keys
 drop cascades to foreign table json_bin.events
 drop cascades to foreign table json_bin.json_events
+drop cascades to foreign table json_bin.mixed
 DROP SERVER http_json_loopback CASCADE;
-NOTICE:  drop cascades to 6 other objects
+NOTICE:  drop cascades to 7 other objects
 DETAIL:  drop cascades to foreign table json_http.things
 drop cascades to foreign table json_http.json_things
 drop cascades to foreign table json_http.special_keys
 drop cascades to foreign table json_http.json_special_keys
 drop cascades to foreign table json_http.events
 drop cascades to foreign table json_http.json_events
+drop cascades to foreign table json_http.mixed
