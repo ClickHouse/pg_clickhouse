@@ -23,8 +23,10 @@
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type.h"
 #include "utils/builtins.h"
+#include "utils/fmgroids.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
+#include "utils/lsyscache.h"
 #include "utils/syscache.h"
 
 /* Hash table for caching the results of shippability lookups */
@@ -175,6 +177,46 @@ regex_flags_ok(Datum value, bool global_ok) {
 
     /* All good. */
     return true;
+}
+
+/*
+ * Whether a builtin operator that chfdw_check_for_custom_operator does not
+ * map is sent by name. These have no ClickHouse counterpart: sent as they
+ * are, they fail or compare differently.
+ */
+static bool
+builtin_operator_ok(Oid opoid) {
+    Oid left, right;
+
+    switch (get_opcode(opoid)) {
+    case F_NUMERIC_POWER:     /* pow() is Float64, not exact */
+    case F_ARRAY_PREPEND:     /* arrayPushFront() takes the array first */
+    case F_BPCHAR_PATTERN_LT: /* char ignores trailing spaces */
+    case F_BPCHAR_PATTERN_LE:
+    case F_BPCHAR_PATTERN_GE:
+    case F_BPCHAR_PATTERN_GT:
+        return false;
+    case F_NETWORK_EQ:
+    case F_NETWORK_NE:
+    case F_NETWORK_LT:
+    case F_NETWORK_LE:
+    case F_NETWORK_GT:
+    case F_NETWORK_GE:
+        return true;
+    default:
+        break;
+    }
+
+    /*
+     * The other json, jsonb, inet and cidr operators (@>, ?, ||, -, <<, &&,
+     * +, ...) do not exist for ClickHouse JSON and IPv4/IPv6 columns, and
+     * json comparisons would compare JSON text.
+     */
+    op_input_types(opoid, &left, &right);
+    return !(
+        left == JSONBOID || left == JSONOID || right == JSONBOID || right == JSONOID ||
+        left == INETOID || left == CIDROID || right == INETOID || right == CIDROID
+    );
 }
 
 /*
@@ -387,6 +429,9 @@ chfdw_is_shippable(
      * dropping the implicit wrapper, regardless of the underlying funcid.
      */
     if (chfdw_is_builtin(objectId)) {
+        if (classId == OperatorRelationId && !builtin_operator_ok(objectId)) {
+            return false;
+        }
         if (classId != ProcedureRelationId) {
             return true;
         }

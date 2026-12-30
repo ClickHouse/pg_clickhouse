@@ -60,6 +60,41 @@ SELECT id FROM nums WHERE f64 ^ 2 = 64 AND ||/ f64 = 2 AND @ i32 = 7 AND @ n = 1
 SELECT id FROM nums WHERE f64 ^ 2 = 64 AND ||/ f64 = 2 AND @ i32 = 7 AND @ n = 1.5;
 SELECT id FROM nums WHERE |/ f64 = 2;
 
+-- Map or keep local builtin operators that ClickHouse lacks.
+CALL clickhouse_perform('operators_admin', $$
+    CREATE TABLE operators_test.op (
+        id Int32, s String, c String, n Decimal(10, 2), x Int32, a Array(Int32), ip IPv4
+    ) ENGINE = MergeTree ORDER BY id
+$$);
+CALL clickhouse_perform('operators_admin', $$
+    INSERT INTO operators_test.op VALUES
+        (1, 'hello', 'a', 2.00, 3, [1, 2], '10.0.0.1'),
+        (2, 'world', 'b', 3.00, 4, [], '192.168.1.5')
+$$);
+
+CREATE FOREIGN TABLE op (
+    id int, s text, c char(2), n numeric(10, 2), x int, a int[], ip inet
+) SERVER operators_loopback;
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM op WHERE s ^@ 'he' AND s ~<~ 'i' AND s ~<=~ 'i' AND s ~>=~ 'a' AND s ~>~ 'a';
+SELECT id FROM op WHERE s ^@ 'he' AND s ~<~ 'i' AND s ~<=~ 'i' AND s ~>=~ 'a' AND s ~>~ 'a';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM op WHERE a || x = ARRAY[1, 2, 3] AND a || ARRAY[9] = ARRAY[1, 2, 9];
+SELECT id FROM op WHERE a || x = ARRAY[1, 2, 3] AND a || ARRAY[9] = ARRAY[1, 2, 9];
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM op WHERE n ^ 2 = 4 AND x || a = ARRAY[3, 1, 2] AND c ~<~ 'b';
+SELECT id FROM op WHERE n ^ 2 = 4 AND x || a = ARRAY[3, 1, 2] AND c ~<~ 'b';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM op WHERE ip << '10.0.0.0/8' OR ip && '192.168.0.0/16' OR ip + 1 = '10.0.0.2';
+SELECT id FROM op WHERE ip << '10.0.0.0/8' ORDER BY id;
+SELECT id FROM op WHERE ip <<= '10.0.0.0/8' OR ip >>= '192.168.1.5' ORDER BY id;
+SELECT id FROM op WHERE ip && '192.168.0.0/16' ORDER BY id;
+SELECT id FROM op WHERE ip + 1 = '10.0.0.2' ORDER BY id;
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM op WHERE ip = '10.0.0.1';
+SELECT id FROM op WHERE ip = '10.0.0.1';
+
 CALL clickhouse_perform('operators_admin', 'DROP DATABASE operators_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER operators_loopback;
 DROP SERVER operators_loopback CASCADE;

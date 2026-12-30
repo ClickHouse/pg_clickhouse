@@ -161,6 +161,14 @@ All notable changes to this project will be documented in this file. It uses the
     interval constant that has months or a fraction of a second ([#571]).
 *   Fixed the `http` driver cutting each setting off at about 500 bytes, which
     could silently change the results of a query ([#520]).
+*   Builtin operators without a ClickHouse counterpart are no longer sent as
+    they are. `^@`, `~<~`, `~<=~`, `~>=~`, `~>~`, and array `||` now run as
+    ClickHouse functions; `numeric ^`, `elem || array`, the `char` pattern
+    comparisons, `->` and `->>` with a key that is not a constant, and the
+    `json`, `jsonb`, `inet`, and `cidr` operators other than `->`, `->>`,
+    `#>`, `#>>`, and the `inet` comparisons evaluate in Postgres. Previously
+    they failed in ClickHouse, and `jsonb` comparisons and `||` could return
+    other rows ([#574]).
 
 ### 🚀 Distribution
 
@@ -245,6 +253,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#571 date + n * interval '1 day' adds 86400 days per n"
   [#520]: https://github.com/ClickHouse/pg_clickhouse/issues/520
     "ClickHouse/pg_clickhouse#520 The http driver cuts every setting at about 500 bytes"
+  [#574]: https://github.com/ClickHouse/pg_clickhouse/issues/574
+    "ClickHouse/pg_clickhouse#574 Builtin operators without a ClickHouse counterpart are sent as they are"
 
 ## [v0.11.1] — 2026-11-09
 

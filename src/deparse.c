@@ -1363,6 +1363,16 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             return false;
         }
 
+        /* The -> and ->> key becomes a dot-notation name, not a value. */
+        if (cdef && (cdef->cf_type == CF_JSON_FETCHVAL ||
+                     cdef->cf_type == CF_JSON_FETCHVAL_TEXT)) {
+            Const* key = lsecond(oe->args);
+
+            if (!is_nonnull_const((Expr*)key) || key->consttype != TEXTOID) {
+                return false;
+            }
+        }
+
         /*
          * The #> and #>> path keys become dot-notation names, not a value
          * sent to ClickHouse, so only the column needs checking.

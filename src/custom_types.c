@@ -1009,6 +1009,28 @@ classify_builtin_operator(Oid opoid, const char** ch_name) {
     case F_DPOW:
         *ch_name = "pow";
         break;
+    case F_STARTS_WITH:
+        *ch_name = "startsWith";
+        break;
+    /* ~<~ and friends compare bytes, as ClickHouse compares String */
+    case F_TEXT_PATTERN_LT:
+        *ch_name = "less";
+        break;
+    case F_TEXT_PATTERN_LE:
+        *ch_name = "lessOrEquals";
+        break;
+    case F_TEXT_PATTERN_GE:
+        *ch_name = "greaterOrEquals";
+        break;
+    case F_TEXT_PATTERN_GT:
+        *ch_name = "greater";
+        break;
+    case F_ARRAY_APPEND:
+        *ch_name = "arrayPushBack";
+        break;
+    case F_ARRAY_CAT:
+        *ch_name = "arrayConcat";
+        break;
     case F_DSQRT:
         *ch_name = "sqrt";
         break;
