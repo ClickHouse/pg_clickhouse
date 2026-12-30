@@ -804,6 +804,43 @@ SELECT id FROM json_http.events WHERE props -> 0 IS NOT NULL;
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE ((props ->> 'address')::jsonb) ->> 'city' = 'Paris';
 
+-- A path value is Dynamic: ->>, #>> and -> convert it to text or JSON
+-- text, so comparisons, string functions, GROUP BY and max() see text, and a
+-- key holding an object reads as the sub-object (#573).
+CALL clickhouse_perform('json_admin', $$
+    CREATE TABLE json_test.mixed (id Int32, j JSON) ENGINE = MergeTree ORDER BY id
+$$);
+CALL clickhouse_perform('json_admin', $$
+    INSERT INTO json_test.mixed VALUES
+        (1, '{"a": 1, "b": "x", "c": {"d": "e"}, "f": true, "s": "a/b"}'),
+        (2, '{"a": "1", "b": "y", "f": false}'),
+        (3, '{"a": 2.5, "b": ["x"]}')
+$$);
+CREATE FOREIGN TABLE json_bin.mixed (id integer, j jsonb)
+    SERVER binary_json_loopback OPTIONS (table_name 'mixed');
+CREATE FOREIGN TABLE json_http.mixed (id integer, j jsonb)
+    SERVER http_json_loopback OPTIONS (table_name 'mixed');
+
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.mixed WHERE j ->> 'b' = 'x';
+SELECT id FROM json_bin.mixed WHERE j ->> 'b' = 'x' ORDER BY id;
+SELECT id FROM json_http.mixed WHERE j ->> 'b' = 'x' ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j ->> 'f' = '1' ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j ->> 'f' = 'true' ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j ->> 'a' LIKE '1%' ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE length(j ->> 'a') = 1 ORDER BY id;
+SELECT id, j ->> 'b' FROM json_bin.mixed GROUP BY 1, 2 ORDER BY 1;
+SELECT max(j ->> 'b') FROM json_bin.mixed WHERE id < 3;
+SELECT id FROM json_bin.mixed WHERE j -> 'c' IS NOT NULL ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j ->> 'c' IS NOT NULL ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j #>> '{c,d}' = 'e' ORDER BY id;
+SELECT id FROM json_bin.mixed WHERE j['c'] IS NOT NULL ORDER BY id;
+
+-- jsonb to text casts evaluate locally: ClickHouse prints JSON as {"k":1}.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.mixed WHERE (j -> 'c')::text = '{"d": "e"}';
+SELECT id FROM json_bin.mixed WHERE (j -> 'c')::text = '{"d": "e"}' ORDER BY id;
+
 CALL clickhouse_perform('json_admin', 'DROP DATABASE json_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER binary_json_loopback;
 DROP USER MAPPING FOR CURRENT_USER SERVER http_json_loopback;

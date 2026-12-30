@@ -141,13 +141,13 @@ SELECT data['name'] FROM json_bin.things ORDER BY id;
 -- DISTINCT forces an ORDER BY or HashAgg.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT DISTINCT data['size'] FROM json_http.things;
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
+                                                                                QUERY PLAN                                                                                 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Unique
    Output: (data['size'::text])
    ->  Foreign Scan on json_http.things
          Output: data['size'::text]
-         Remote SQL: SELECT data FROM json_test.things ORDER BY toJSONString(data.size) ASC NULLS LAST
+         Remote SQL: SELECT data FROM json_test.things ORDER BY multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), toJSONString(data.size)) ASC NULLS LAST
 (5 rows)
 
 SELECT DISTINCT data['size'] FROM json_http.things;
@@ -160,13 +160,13 @@ SELECT DISTINCT data['size'] FROM json_http.things;
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT DISTINCT data['size'] FROM json_bin.things;
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
+                                                                                QUERY PLAN                                                                                 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Unique
    Output: (data['size'::text])
    ->  Foreign Scan on json_bin.things
          Output: data['size'::text]
-         Remote SQL: SELECT data FROM json_test.things ORDER BY toJSONString(data.size) ASC NULLS LAST
+         Remote SQL: SELECT data FROM json_test.things ORDER BY multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), toJSONString(data.size)) ASC NULLS LAST
 (5 rows)
 
 SELECT DISTINCT data['size'] FROM json_bin.things;
@@ -180,12 +180,12 @@ SELECT DISTINCT data['size'] FROM json_bin.things;
 -- GROUP BY with a JSON subscript expression.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT data['size'], count(*) FROM json_http.things GROUP BY data['size'] ORDER BY 1;
-                                                                           QUERY PLAN                                                                            
------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                 QUERY PLAN                                                                                                                                                                                  
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (data['size'::text]), (count(*))
    Relations: Aggregate on (things)
-   Remote SQL: SELECT toJSONString(data.size), count(*) FROM json_test.things GROUP BY (toJSONString(data.size)) ORDER BY toJSONString(data.size) ASC NULLS LAST
+   Remote SQL: SELECT multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), toJSONString(data.size)), count(*) FROM json_test.things GROUP BY (multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), toJSONString(data.size))) ORDER BY multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), toJSONString(data.size)) ASC NULLS LAST
 (4 rows)
 
 SELECT data['size'], count(*) FROM json_http.things GROUP BY data['size'] ORDER BY 1;
@@ -198,12 +198,12 @@ SELECT data['size'], count(*) FROM json_http.things GROUP BY data['size'] ORDER 
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT data['size'], count(*) FROM json_bin.things GROUP BY data['size'] ORDER BY 1;
-                                                                           QUERY PLAN                                                                            
------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                 QUERY PLAN                                                                                                                                                                                  
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (data['size'::text]), (count(*))
    Relations: Aggregate on (things)
-   Remote SQL: SELECT toJSONString(data.size), count(*) FROM json_test.things GROUP BY (toJSONString(data.size)) ORDER BY toJSONString(data.size) ASC NULLS LAST
+   Remote SQL: SELECT multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), toJSONString(data.size)), count(*) FROM json_test.things GROUP BY (multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), toJSONString(data.size))) ORDER BY multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), toJSONString(data.size)) ASC NULLS LAST
 (4 rows)
 
 SELECT data['size'], count(*) FROM json_bin.things GROUP BY data['size'] ORDER BY 1;
@@ -299,11 +299,11 @@ SELECT data ->> 'name' FROM json_bin.json_things ORDER BY id;
 -- WHERE clause with jsonb ->> equality must be pushed down.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things WHERE data ->> 'name' = 'widget';
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                                                                                                        QUERY PLAN                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.name = 'widget'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) = 'widget'))
 (3 rows)
 
 SELECT * FROM json_http.things WHERE data ->> 'name' = 'widget';
@@ -314,11 +314,11 @@ SELECT * FROM json_http.things WHERE data ->> 'name' = 'widget';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things WHERE data ->> 'name' = 'widget';
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                                                                                                        QUERY PLAN                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.name = 'widget'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) = 'widget'))
 (3 rows)
 
 SELECT * FROM json_bin.things WHERE data ->> 'name' = 'widget';
@@ -330,11 +330,11 @@ SELECT * FROM json_bin.things WHERE data ->> 'name' = 'widget';
 -- WHERE clause with json ->> equality must be pushed down.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_things WHERE data ->> 'name' = 'widget';
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                                                                                                        QUERY PLAN                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.name = 'widget'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) = 'widget'))
 (3 rows)
 
 SELECT * FROM json_http.json_things WHERE data ->> 'name' = 'widget';
@@ -345,11 +345,11 @@ SELECT * FROM json_http.json_things WHERE data ->> 'name' = 'widget';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_things WHERE data ->> 'name' = 'widget';
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                                                                                                        QUERY PLAN                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.name = 'widget'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) = 'widget'))
 (3 rows)
 
 SELECT * FROM json_bin.json_things WHERE data ->> 'name' = 'widget';
@@ -361,11 +361,11 @@ SELECT * FROM json_bin.json_things WHERE data ->> 'name' = 'widget';
 -- WHERE clause with jsonb ->> and LIKE.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things WHERE data ->> 'name' LIKE 'wid%';
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                                                                                                        QUERY PLAN                                                                                                                         
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.name LIKE 'wid%'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) LIKE 'wid%'))
 (3 rows)
 
 SELECT * FROM json_http.things WHERE data ->> 'name' LIKE 'wid%';
@@ -376,11 +376,11 @@ SELECT * FROM json_http.things WHERE data ->> 'name' LIKE 'wid%';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things WHERE data ->> 'name' LIKE 'wid%';
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                                                                                                        QUERY PLAN                                                                                                                         
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.name LIKE 'wid%'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) LIKE 'wid%'))
 (3 rows)
 
 SELECT * FROM json_bin.things WHERE data ->> 'name' LIKE 'wid%';
@@ -392,11 +392,11 @@ SELECT * FROM json_bin.things WHERE data ->> 'name' LIKE 'wid%';
 -- WHERE clause with json ->> and LIKE.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_things WHERE data ->> 'name' LIKE 'wid%';
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                                                                                                        QUERY PLAN                                                                                                                         
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.name LIKE 'wid%'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) LIKE 'wid%'))
 (3 rows)
 
 SELECT * FROM json_http.json_things WHERE data ->> 'name' LIKE 'wid%';
@@ -407,11 +407,11 @@ SELECT * FROM json_http.json_things WHERE data ->> 'name' LIKE 'wid%';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_things WHERE data ->> 'name' LIKE 'wid%';
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                                                                                                        QUERY PLAN                                                                                                                         
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.name LIKE 'wid%'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) LIKE 'wid%'))
 (3 rows)
 
 SELECT * FROM json_bin.json_things WHERE data ->> 'name' LIKE 'wid%';
@@ -424,11 +424,11 @@ SELECT * FROM json_bin.json_things WHERE data ->> 'name' LIKE 'wid%';
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things
   WHERE data ->> 'size' = 'large' AND data ->> 'stocked' = 'true';
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                               QUERY PLAN                                                                                                                                                                                                                                
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.size = 'large')) AND ((data.stocked = 'true'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), startsWith(dynamicType(CAST(data.size AS Dynamic)), 'Array('), toJSONString(data.size), toString(data.size)) = 'large')) AND ((multiIf(isNull(data.stocked), nullIf(toJSONString(data.^stocked), '{}'), startsWith(dynamicType(CAST(data.stocked AS Dynamic)), 'Array('), toJSONString(data.stocked), toString(data.stocked)) = 'true'))
 (3 rows)
 
 SELECT * FROM json_http.things
@@ -441,11 +441,11 @@ SELECT * FROM json_http.things
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things
   WHERE data ->> 'size' = 'large' AND data ->> 'stocked' = 'true';
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                               QUERY PLAN                                                                                                                                                                                                                                
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.size = 'large')) AND ((data.stocked = 'true'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), startsWith(dynamicType(CAST(data.size AS Dynamic)), 'Array('), toJSONString(data.size), toString(data.size)) = 'large')) AND ((multiIf(isNull(data.stocked), nullIf(toJSONString(data.^stocked), '{}'), startsWith(dynamicType(CAST(data.stocked AS Dynamic)), 'Array('), toJSONString(data.stocked), toString(data.stocked)) = 'true'))
 (3 rows)
 
 SELECT * FROM json_bin.things
@@ -459,11 +459,11 @@ SELECT * FROM json_bin.things
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_things
   WHERE data ->> 'size' = 'large' AND data ->> 'stocked' = 'true';
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                               QUERY PLAN                                                                                                                                                                                                                                
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.size = 'large')) AND ((data.stocked = 'true'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), startsWith(dynamicType(CAST(data.size AS Dynamic)), 'Array('), toJSONString(data.size), toString(data.size)) = 'large')) AND ((multiIf(isNull(data.stocked), nullIf(toJSONString(data.^stocked), '{}'), startsWith(dynamicType(CAST(data.stocked AS Dynamic)), 'Array('), toJSONString(data.stocked), toString(data.stocked)) = 'true'))
 (3 rows)
 
 SELECT * FROM json_http.json_things
@@ -476,11 +476,11 @@ SELECT * FROM json_http.json_things
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_things
   WHERE data ->> 'size' = 'large' AND data ->> 'stocked' = 'true';
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                               QUERY PLAN                                                                                                                                                                                                                                
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((data.size = 'large')) AND ((data.stocked = 'true'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.size), nullIf(toJSONString(data.^size), '{}'), startsWith(dynamicType(CAST(data.size AS Dynamic)), 'Array('), toJSONString(data.size), toString(data.size)) = 'large')) AND ((multiIf(isNull(data.stocked), nullIf(toJSONString(data.^stocked), '{}'), startsWith(dynamicType(CAST(data.stocked AS Dynamic)), 'Array('), toJSONString(data.stocked), toString(data.stocked)) = 'true'))
 (3 rows)
 
 SELECT * FROM json_bin.json_things
@@ -495,11 +495,11 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things
   WHERE data ->> 'name' = 'widget' OR data ->> 'name' = 'gizmo'
   ORDER BY id;
-                                                                QUERY PLAN                                                                
-------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                                      QUERY PLAN                                                                                                                                                                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE (((data.name = 'widget') OR (data.name = 'gizmo'))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, data FROM json_test.things WHERE (((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) = 'widget') OR (multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) = 'gizmo'))) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT * FROM json_http.things
@@ -533,11 +533,11 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_things
   WHERE data ->> 'name' = 'widget' OR data ->> 'name' = 'gizmo'
   ORDER BY id;
-                                                                QUERY PLAN                                                                
-------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                                      QUERY PLAN                                                                                                                                                                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE (((data.name = 'widget') OR (data.name = 'gizmo'))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, data FROM json_test.things WHERE (((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) = 'widget') OR (multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) = 'gizmo'))) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT * FROM json_http.json_things
@@ -570,28 +570,44 @@ SELECT * FROM json_bin.json_things
 -- ORDER BY with jsonb ->> pushdown.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things ORDER BY data ->> 'name';
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                                                                                                         QUERY PLAN                                                                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data, (data ->> 'name'::text)
-   Remote SQL: SELECT id, data FROM json_test.things ORDER BY data.name ASC NULLS LAST
+   Remote SQL: SELECT id, data FROM json_test.things ORDER BY multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) ASC NULLS LAST
 (3 rows)
 
 SELECT * FROM json_http.things ORDER BY data ->> 'name';
-ERROR:  pg_clickhouse: Code: 44. DB::Exception: Data types Variant/Dynamic are not allowed in ORDER BY keys, because it can lead to unexpected results. Consider using a subcolumn with a specific data type instead (for example 'column.Int64' or 'json.some.path.:Int64' if its a JSON path subcolumn) or casting this column to a specific data type. Set setting allow_suspicious_types_in_order_by = 1 in order to allow it. (ILLEGAL_COLUMN)
-CONTEXT:  HTTP status code: 400
+ id |                               data                                
+----+-------------------------------------------------------------------
+  5 | {"id": "5", "name": "bauble", "size": "small", "stocked": true}
+  6 | {"id": "6", "name": "curio", "size": "medium", "stocked": false}
+  4 | {"id": "4", "name": "doodad", "size": "large", "stocked": false}
+  3 | {"id": "3", "name": "gizmo", "size": "medium", "stocked": true}
+  2 | {"id": "2", "name": "sprocket", "size": "small", "stocked": true}
+  1 | {"id": "1", "name": "widget", "size": "large", "stocked": true}
+(6 rows)
+
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things ORDER BY data ->> 'name';
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                                                                                                         QUERY PLAN                                                                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data, (data ->> 'name'::text)
-   Remote SQL: SELECT id, data FROM json_test.things ORDER BY data.name ASC NULLS LAST
+   Remote SQL: SELECT id, data FROM json_test.things ORDER BY multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) ASC NULLS LAST
 (3 rows)
 
 SELECT * FROM json_bin.things ORDER BY data ->> 'name';
-ERROR:  pg_clickhouse: DB::Exception: Data types Variant/Dynamic are not allowed in ORDER BY keys, because it can lead to unexpected results. Consider using a subcolumn with a specific data type instead (for example 'column.Int64' or 'json.some.path.:Int64' if its a JSON path subcolumn) or casting this column to a specific data type. Set setting allow_suspicious_types_in_order_by = 1 in order to allow it
-DETAIL:  Remote Query: SELECT id, data FROM json_test.things ORDER BY data.name ASC NULLS LAST
+ id |                               data                                
+----+-------------------------------------------------------------------
+  5 | {"id": "5", "name": "bauble", "size": "small", "stocked": true}
+  6 | {"id": "6", "name": "curio", "size": "medium", "stocked": false}
+  4 | {"id": "4", "name": "doodad", "size": "large", "stocked": false}
+  3 | {"id": "3", "name": "gizmo", "size": "medium", "stocked": true}
+  2 | {"id": "2", "name": "sprocket", "size": "small", "stocked": true}
+  1 | {"id": "1", "name": "widget", "size": "large", "stocked": true}
+(6 rows)
+
 SET pg_clickhouse.session_settings TO 'allow_suspicious_types_in_order_by 1';
 SELECT * FROM json_http.things ORDER BY data ->> 'name' LIMIT 2;
  id |                               data                               
@@ -611,28 +627,44 @@ SET pg_clickhouse.session_settings TO '';
 -- ORDER BY with json ->> pushdown.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_things ORDER BY data ->> 'name';
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                                                                                                         QUERY PLAN                                                                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_things
    Output: id, data, (data ->> 'name'::text)
-   Remote SQL: SELECT id, data FROM json_test.things ORDER BY data.name ASC NULLS LAST
+   Remote SQL: SELECT id, data FROM json_test.things ORDER BY multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) ASC NULLS LAST
 (3 rows)
 
 SELECT * FROM json_http.json_things ORDER BY data ->> 'name';
-ERROR:  pg_clickhouse: Code: 44. DB::Exception: Data types Variant/Dynamic are not allowed in ORDER BY keys, because it can lead to unexpected results. Consider using a subcolumn with a specific data type instead (for example 'column.Int64' or 'json.some.path.:Int64' if its a JSON path subcolumn) or casting this column to a specific data type. Set setting allow_suspicious_types_in_order_by = 1 in order to allow it. (ILLEGAL_COLUMN)
-CONTEXT:  HTTP status code: 400
+ id |                            data                            
+----+------------------------------------------------------------
+  5 | {"id":"5","name":"bauble","size":"small","stocked":true}
+  6 | {"id":"6","name":"curio","size":"medium","stocked":false}
+  4 | {"id":"4","name":"doodad","size":"large","stocked":false}
+  3 | {"id":"3","name":"gizmo","size":"medium","stocked":true}
+  2 | {"id":"2","name":"sprocket","size":"small","stocked":true}
+  1 | {"id":"1","name":"widget","size":"large","stocked":true}
+(6 rows)
+
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_things ORDER BY data ->> 'name';
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                                                                                                         QUERY PLAN                                                                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_things
    Output: id, data, (data ->> 'name'::text)
-   Remote SQL: SELECT id, data FROM json_test.things ORDER BY data.name ASC NULLS LAST
+   Remote SQL: SELECT id, data FROM json_test.things ORDER BY multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), startsWith(dynamicType(CAST(data.name AS Dynamic)), 'Array('), toJSONString(data.name), toString(data.name)) ASC NULLS LAST
 (3 rows)
 
 SELECT * FROM json_bin.json_things ORDER BY data ->> 'name';
-ERROR:  pg_clickhouse: DB::Exception: Data types Variant/Dynamic are not allowed in ORDER BY keys, because it can lead to unexpected results. Consider using a subcolumn with a specific data type instead (for example 'column.Int64' or 'json.some.path.:Int64' if its a JSON path subcolumn) or casting this column to a specific data type. Set setting allow_suspicious_types_in_order_by = 1 in order to allow it
-DETAIL:  Remote Query: SELECT id, data FROM json_test.things ORDER BY data.name ASC NULLS LAST
+ id |                            data                            
+----+------------------------------------------------------------
+  5 | {"id":"5","name":"bauble","size":"small","stocked":true}
+  6 | {"id":"6","name":"curio","size":"medium","stocked":false}
+  4 | {"id":"4","name":"doodad","size":"large","stocked":false}
+  3 | {"id":"3","name":"gizmo","size":"medium","stocked":true}
+  2 | {"id":"2","name":"sprocket","size":"small","stocked":true}
+  1 | {"id":"1","name":"widget","size":"large","stocked":true}
+(6 rows)
+
 SET pg_clickhouse.session_settings TO 'allow_suspicious_types_in_order_by 1';
 SELECT * FROM json_http.json_things ORDER BY data ->> 'name' LIMIT 2;
  id |                           data                            
@@ -733,11 +765,11 @@ SELECT data -> 'name' FROM json_bin.json_things ORDER BY id;
 -- WHERE clause with jsonb -> equality must be pushed down.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"';
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                                                               QUERY PLAN                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.name) = '"widget"'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), toJSONString(data.name)) = '"widget"'))
 (3 rows)
 
 SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"';
@@ -748,11 +780,11 @@ SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things WHERE data -> 'name' = '"widget"';
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                                                               QUERY PLAN                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.name) = '"widget"'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), toJSONString(data.name)) = '"widget"'))
 (3 rows)
 
 SELECT * FROM json_bin.things WHERE data -> 'name' = '"widget"';
@@ -764,12 +796,13 @@ SELECT * FROM json_bin.things WHERE data -> 'name' = '"widget"';
 -- WHERE clause with json -> cast to text must be pushed down.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_things WHERE (data -> 'name')::text = '"widget"';
-                                                     QUERY PLAN                                                     
---------------------------------------------------------------------------------------------------------------------
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
  Foreign Scan on json_http.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((CAST(toJSONString(data.name) AS String) = '"widget"'))
-(3 rows)
+   Filter: (((json_things.data -> 'name'::text))::text = '"widget"'::text)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_http.json_things WHERE (data -> 'name')::text = '"widget"';
  id |                           data                           
@@ -779,12 +812,13 @@ SELECT * FROM json_http.json_things WHERE (data -> 'name')::text = '"widget"';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_things WHERE (data -> 'name')::text = '"widget"';
-                                                     QUERY PLAN                                                     
---------------------------------------------------------------------------------------------------------------------
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
  Foreign Scan on json_bin.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((CAST(toJSONString(data.name) AS String) = '"widget"'))
-(3 rows)
+   Filter: (((json_things.data -> 'name'::text))::text = '"widget"'::text)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_bin.json_things WHERE (data -> 'name')::text = '"widget"';
  id |                           data                           
@@ -795,11 +829,11 @@ SELECT * FROM json_bin.json_things WHERE (data -> 'name')::text = '"widget"';
 -- WHERE clause with jsonb -> JSON boolean literal must push down.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things WHERE data -> 'stocked' = 'true'::jsonb;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                                                                 QUERY PLAN                                                                                  
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.stocked) = 'true'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.stocked), nullIf(toJSONString(data.^stocked), '{}'), toJSONString(data.stocked)) = 'true'))
 (3 rows)
 
 SELECT * FROM json_http.things WHERE data -> 'stocked' = 'true'::jsonb ORDER BY id;
@@ -813,11 +847,11 @@ SELECT * FROM json_http.things WHERE data -> 'stocked' = 'true'::jsonb ORDER BY 
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things WHERE data -> 'stocked' = 'true'::jsonb;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                                                                 QUERY PLAN                                                                                  
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.stocked) = 'true'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.stocked), nullIf(toJSONString(data.^stocked), '{}'), toJSONString(data.stocked)) = 'true'))
 (3 rows)
 
 SELECT * FROM json_bin.things WHERE data -> 'stocked' = 'true'::jsonb ORDER BY id;
@@ -832,12 +866,13 @@ SELECT * FROM json_bin.things WHERE data -> 'stocked' = 'true'::jsonb ORDER BY i
 -- WHERE clause with json -> JSON boolean literal must push down.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_things WHERE (data -> 'stocked')::text = 'true';
-                                                    QUERY PLAN                                                     
--------------------------------------------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Foreign Scan on json_http.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((CAST(toJSONString(data.stocked) AS String) = 'true'))
-(3 rows)
+   Filter: (((json_things.data -> 'stocked'::text))::text = 'true'::text)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_http.json_things WHERE (data -> 'stocked')::text = 'true' ORDER BY id;
  id |                            data                            
@@ -850,12 +885,13 @@ SELECT * FROM json_http.json_things WHERE (data -> 'stocked')::text = 'true' ORD
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_things WHERE (data -> 'stocked')::text = 'true';
-                                                    QUERY PLAN                                                     
--------------------------------------------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Foreign Scan on json_bin.json_things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((CAST(toJSONString(data.stocked) AS String) = 'true'))
-(3 rows)
+   Filter: (((json_things.data -> 'stocked'::text))::text = 'true'::text)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_bin.json_things WHERE (data -> 'stocked')::text = 'true' ORDER BY id;
  id |                            data                            
@@ -870,11 +906,11 @@ SELECT * FROM json_bin.json_things WHERE (data -> 'stocked')::text = 'true' ORDE
 -- result is a proper JSON value (->, unlike ->>, returns jsonb).
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"'::jsonb;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                                                               QUERY PLAN                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.name) = '"widget"'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), toJSONString(data.name)) = '"widget"'))
 (3 rows)
 
 SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"'::jsonb;
@@ -885,11 +921,11 @@ SELECT * FROM json_http.things WHERE data -> 'name' = '"widget"'::jsonb;
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things WHERE data -> 'name' = '"widget"'::jsonb;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                                                               QUERY PLAN                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((toJSONString(data.name) = '"widget"'))
+   Remote SQL: SELECT id, data FROM json_test.things WHERE ((multiIf(isNull(data.name), nullIf(toJSONString(data.^name), '{}'), toJSONString(data.name)) = '"widget"'))
 (3 rows)
 
 SELECT * FROM json_bin.things WHERE data -> 'name' = '"widget"'::jsonb;
@@ -902,12 +938,13 @@ SELECT * FROM json_bin.things WHERE data -> 'name' = '"widget"'::jsonb;
 -- result is a proper JSON value (->, unlike ->>, returns json).
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.things WHERE (data -> 'name')::text = '"widget"';
-                                                     QUERY PLAN                                                     
---------------------------------------------------------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Foreign Scan on json_http.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((CAST(toJSONString(data.name) AS String) = '"widget"'))
-(3 rows)
+   Filter: (((things.data -> 'name'::text))::text = '"widget"'::text)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_http.things WHERE (data -> 'name')::text = '"widget"';
  id |                              data                               
@@ -917,12 +954,13 @@ SELECT * FROM json_http.things WHERE (data -> 'name')::text = '"widget"';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.things WHERE (data -> 'name')::text = '"widget"';
-                                                     QUERY PLAN                                                     
---------------------------------------------------------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Foreign Scan on json_bin.things
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.things WHERE ((CAST(toJSONString(data.name) AS String) = '"widget"'))
-(3 rows)
+   Filter: (((things.data -> 'name'::text))::text = '"widget"'::text)
+   Remote SQL: SELECT id, data FROM json_test.things
+(4 rows)
 
 SELECT * FROM json_bin.things WHERE (data -> 'name')::text = '"widget"';
  id |                              data                               
@@ -952,11 +990,11 @@ CREATE FOREIGN TABLE json_bin.json_special_keys (id integer NOT NULL, data json 
 -- Key with a space: must be quoted in the remote SQL.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.special_keys WHERE data ->> 'my field' = 'hello';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."my field" = 'hello'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."my field"), nullIf(toJSONString(data.^"my field"), '{}'), startsWith(dynamicType(CAST(data."my field" AS Dynamic)), 'Array('), toJSONString(data."my field"), toString(data."my field")) = 'hello'))
 (3 rows)
 
 SELECT * FROM json_http.special_keys WHERE data ->> 'my field' = 'hello';
@@ -967,11 +1005,11 @@ SELECT * FROM json_http.special_keys WHERE data ->> 'my field' = 'hello';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.special_keys WHERE data ->> 'my field' = 'hello';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."my field" = 'hello'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."my field"), nullIf(toJSONString(data.^"my field"), '{}'), startsWith(dynamicType(CAST(data."my field" AS Dynamic)), 'Array('), toJSONString(data."my field"), toString(data."my field")) = 'hello'))
 (3 rows)
 
 SELECT * FROM json_bin.special_keys WHERE data ->> 'my field' = 'hello';
@@ -982,11 +1020,11 @@ SELECT * FROM json_bin.special_keys WHERE data ->> 'my field' = 'hello';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'my field' = 'hello';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."my field" = 'hello'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."my field"), nullIf(toJSONString(data.^"my field"), '{}'), startsWith(dynamicType(CAST(data."my field" AS Dynamic)), 'Array('), toJSONString(data."my field"), toString(data."my field")) = 'hello'))
 (3 rows)
 
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'my field' = 'hello';
@@ -997,11 +1035,11 @@ SELECT * FROM json_http.json_special_keys WHERE data ->> 'my field' = 'hello';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'my field' = 'hello';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."my field" = 'hello'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."my field"), nullIf(toJSONString(data.^"my field"), '{}'), startsWith(dynamicType(CAST(data."my field" AS Dynamic)), 'Array('), toJSONString(data."my field"), toString(data."my field")) = 'hello'))
 (3 rows)
 
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'my field' = 'hello';
@@ -1013,11 +1051,11 @@ SELECT * FROM json_bin.json_special_keys WHERE data ->> 'my field' = 'hello';
 -- Key with mixed case.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.special_keys WHERE data ->> 'CamelCase' = 'world';
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                                                                                                                       QUERY PLAN                                                                                                                                       
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data.CamelCase = 'world'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data.CamelCase), nullIf(toJSONString(data.^CamelCase), '{}'), startsWith(dynamicType(CAST(data.CamelCase AS Dynamic)), 'Array('), toJSONString(data.CamelCase), toString(data.CamelCase)) = 'world'))
 (3 rows)
 
 SELECT * FROM json_http.special_keys WHERE data ->> 'CamelCase' = 'world';
@@ -1028,11 +1066,11 @@ SELECT * FROM json_http.special_keys WHERE data ->> 'CamelCase' = 'world';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.special_keys WHERE data ->> 'CamelCase' = 'world';
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                                                                                                                       QUERY PLAN                                                                                                                                       
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data.CamelCase = 'world'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data.CamelCase), nullIf(toJSONString(data.^CamelCase), '{}'), startsWith(dynamicType(CAST(data.CamelCase AS Dynamic)), 'Array('), toJSONString(data.CamelCase), toString(data.CamelCase)) = 'world'))
 (3 rows)
 
 SELECT * FROM json_bin.special_keys WHERE data ->> 'CamelCase' = 'world';
@@ -1043,11 +1081,11 @@ SELECT * FROM json_bin.special_keys WHERE data ->> 'CamelCase' = 'world';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'CamelCase' = 'world';
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                                                                                                                       QUERY PLAN                                                                                                                                       
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data.CamelCase = 'world'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data.CamelCase), nullIf(toJSONString(data.^CamelCase), '{}'), startsWith(dynamicType(CAST(data.CamelCase AS Dynamic)), 'Array('), toJSONString(data.CamelCase), toString(data.CamelCase)) = 'world'))
 (3 rows)
 
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'CamelCase' = 'world';
@@ -1058,11 +1096,11 @@ SELECT * FROM json_http.json_special_keys WHERE data ->> 'CamelCase' = 'world';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'CamelCase' = 'world';
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                                                                                                                       QUERY PLAN                                                                                                                                       
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data.CamelCase = 'world'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data.CamelCase), nullIf(toJSONString(data.^CamelCase), '{}'), startsWith(dynamicType(CAST(data.CamelCase AS Dynamic)), 'Array('), toJSONString(data.CamelCase), toString(data.CamelCase)) = 'world'))
 (3 rows)
 
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'CamelCase' = 'world';
@@ -1074,11 +1112,11 @@ SELECT * FROM json_bin.json_special_keys WHERE data ->> 'CamelCase' = 'world';
 -- Key that is a SQL reserved word.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.special_keys WHERE data ->> 'select' = 'reserved';
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                                                                                                                      QUERY PLAN                                                                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."select" = 'reserved'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."select"), nullIf(toJSONString(data.^"select"), '{}'), startsWith(dynamicType(CAST(data."select" AS Dynamic)), 'Array('), toJSONString(data."select"), toString(data."select")) = 'reserved'))
 (3 rows)
 
 SELECT * FROM json_http.special_keys WHERE data ->> 'select' = 'reserved';
@@ -1089,11 +1127,11 @@ SELECT * FROM json_http.special_keys WHERE data ->> 'select' = 'reserved';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.special_keys WHERE data ->> 'select' = 'reserved';
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                                                                                                                      QUERY PLAN                                                                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."select" = 'reserved'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."select"), nullIf(toJSONString(data.^"select"), '{}'), startsWith(dynamicType(CAST(data."select" AS Dynamic)), 'Array('), toJSONString(data."select"), toString(data."select")) = 'reserved'))
 (3 rows)
 
 SELECT * FROM json_bin.special_keys WHERE data ->> 'select' = 'reserved';
@@ -1104,11 +1142,11 @@ SELECT * FROM json_bin.special_keys WHERE data ->> 'select' = 'reserved';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'select' = 'reserved';
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                                                                                                                      QUERY PLAN                                                                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."select" = 'reserved'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."select"), nullIf(toJSONString(data.^"select"), '{}'), startsWith(dynamicType(CAST(data."select" AS Dynamic)), 'Array('), toJSONString(data."select"), toString(data."select")) = 'reserved'))
 (3 rows)
 
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'select' = 'reserved';
@@ -1119,11 +1157,11 @@ SELECT * FROM json_http.json_special_keys WHERE data ->> 'select' = 'reserved';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'select' = 'reserved';
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                                                                                                                      QUERY PLAN                                                                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."select" = 'reserved'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."select"), nullIf(toJSONString(data.^"select"), '{}'), startsWith(dynamicType(CAST(data."select" AS Dynamic)), 'Array('), toJSONString(data."select"), toString(data."select")) = 'reserved'))
 (3 rows)
 
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'select' = 'reserved';
@@ -1135,11 +1173,11 @@ SELECT * FROM json_bin.json_special_keys WHERE data ->> 'select' = 'reserved';
 -- Key containing embedded double quotes.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.special_keys WHERE data ->> 'The "meaning" of life' = '42';
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                             QUERY PLAN                                                                                                                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."The ""meaning"" of life" = '42'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."The ""meaning"" of life"), nullIf(toJSONString(data.^"The ""meaning"" of life"), '{}'), startsWith(dynamicType(CAST(data."The ""meaning"" of life" AS Dynamic)), 'Array('), toJSONString(data."The ""meaning"" of life"), toString(data."The ""meaning"" of life")) = '42'))
 (3 rows)
 
 SELECT * FROM json_http.special_keys WHERE data ->> 'The "meaning" of life' = '42';
@@ -1150,11 +1188,11 @@ SELECT * FROM json_http.special_keys WHERE data ->> 'The "meaning" of life' = '4
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.special_keys WHERE data ->> 'The "meaning" of life' = '42';
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                             QUERY PLAN                                                                                                                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."The ""meaning"" of life" = '42'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."The ""meaning"" of life"), nullIf(toJSONString(data.^"The ""meaning"" of life"), '{}'), startsWith(dynamicType(CAST(data."The ""meaning"" of life" AS Dynamic)), 'Array('), toJSONString(data."The ""meaning"" of life"), toString(data."The ""meaning"" of life")) = '42'))
 (3 rows)
 
 SELECT * FROM json_bin.special_keys WHERE data ->> 'The "meaning" of life' = '42';
@@ -1165,11 +1203,11 @@ SELECT * FROM json_bin.special_keys WHERE data ->> 'The "meaning" of life' = '42
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'The "meaning" of life' = '42';
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                             QUERY PLAN                                                                                                                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."The ""meaning"" of life" = '42'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."The ""meaning"" of life"), nullIf(toJSONString(data.^"The ""meaning"" of life"), '{}'), startsWith(dynamicType(CAST(data."The ""meaning"" of life" AS Dynamic)), 'Array('), toJSONString(data."The ""meaning"" of life"), toString(data."The ""meaning"" of life")) = '42'))
 (3 rows)
 
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'The "meaning" of life' = '42';
@@ -1180,11 +1218,11 @@ SELECT * FROM json_http.json_special_keys WHERE data ->> 'The "meaning" of life'
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'The "meaning" of life' = '42';
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                             QUERY PLAN                                                                                                                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."The ""meaning"" of life" = '42'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."The ""meaning"" of life"), nullIf(toJSONString(data.^"The ""meaning"" of life"), '{}'), startsWith(dynamicType(CAST(data."The ""meaning"" of life" AS Dynamic)), 'Array('), toJSONString(data."The ""meaning"" of life"), toString(data."The ""meaning"" of life")) = '42'))
 (3 rows)
 
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'The "meaning" of life' = '42';
@@ -1196,11 +1234,11 @@ SELECT * FROM json_bin.json_special_keys WHERE data ->> 'The "meaning" of life' 
 -- Key containing a backslash.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.special_keys WHERE data ->> 'back\slash' = 'bs';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                               QUERY PLAN                                                                                                                                                
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."back\\slash" = 'bs'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."back\\slash"), nullIf(toJSONString(data.^"back\\slash"), '{}'), startsWith(dynamicType(CAST(data."back\\slash" AS Dynamic)), 'Array('), toJSONString(data."back\\slash"), toString(data."back\\slash")) = 'bs'))
 (3 rows)
 
 SELECT * FROM json_http.special_keys WHERE data ->> 'back\slash' = 'bs';
@@ -1211,11 +1249,11 @@ SELECT * FROM json_http.special_keys WHERE data ->> 'back\slash' = 'bs';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.special_keys WHERE data ->> 'back\slash' = 'bs';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                               QUERY PLAN                                                                                                                                                
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."back\\slash" = 'bs'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."back\\slash"), nullIf(toJSONString(data.^"back\\slash"), '{}'), startsWith(dynamicType(CAST(data."back\\slash" AS Dynamic)), 'Array('), toJSONString(data."back\\slash"), toString(data."back\\slash")) = 'bs'))
 (3 rows)
 
 SELECT * FROM json_bin.special_keys WHERE data ->> 'back\slash' = 'bs';
@@ -1226,11 +1264,11 @@ SELECT * FROM json_bin.special_keys WHERE data ->> 'back\slash' = 'bs';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'back\slash' = 'bs';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                               QUERY PLAN                                                                                                                                                
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."back\\slash" = 'bs'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."back\\slash"), nullIf(toJSONString(data.^"back\\slash"), '{}'), startsWith(dynamicType(CAST(data."back\\slash" AS Dynamic)), 'Array('), toJSONString(data."back\\slash"), toString(data."back\\slash")) = 'bs'))
 (3 rows)
 
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'back\slash' = 'bs';
@@ -1241,11 +1279,11 @@ SELECT * FROM json_http.json_special_keys WHERE data ->> 'back\slash' = 'bs';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'back\slash' = 'bs';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                               QUERY PLAN                                                                                                                                                
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."back\\slash" = 'bs'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."back\\slash"), nullIf(toJSONString(data.^"back\\slash"), '{}'), startsWith(dynamicType(CAST(data."back\\slash" AS Dynamic)), 'Array('), toJSONString(data."back\\slash"), toString(data."back\\slash")) = 'bs'))
 (3 rows)
 
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'back\slash' = 'bs';
@@ -1257,11 +1295,11 @@ SELECT * FROM json_bin.json_special_keys WHERE data ->> 'back\slash' = 'bs';
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.special_keys
 WHERE jsonb_extract_path_text(data, 'back\slash') = 'bs';
-                                       QUERY PLAN                                        
------------------------------------------------------------------------------------------
+                                                                                                                                            QUERY PLAN                                                                                                                                             
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id
-   Remote SQL: SELECT id FROM json_test.special_keys WHERE ((data."back\\slash" = 'bs'))
+   Remote SQL: SELECT id FROM json_test.special_keys WHERE ((multiIf(isNull(data."back\\slash"), nullIf(toJSONString(data.^"back\\slash"), '{}'), startsWith(dynamicType(CAST(data."back\\slash" AS Dynamic)), 'Array('), toJSONString(data."back\\slash"), toString(data."back\\slash")) = 'bs'))
 (3 rows)
 
 SELECT id FROM json_http.special_keys
@@ -1281,11 +1319,11 @@ WHERE jsonb_extract_path_text(data, 'back\slash') = 'bs';
 -- Key containing a dot (must not be confused with nested access).
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.special_keys WHERE data ->> 'dotted.key' = 'dot';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                             QUERY PLAN                                                                                                                                              
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."dotted.key" = 'dot'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."dotted.key"), nullIf(toJSONString(data.^"dotted.key"), '{}'), startsWith(dynamicType(CAST(data."dotted.key" AS Dynamic)), 'Array('), toJSONString(data."dotted.key"), toString(data."dotted.key")) = 'dot'))
 (3 rows)
 
 SELECT * FROM json_http.special_keys WHERE data ->> 'dotted.key' = 'dot';
@@ -1296,11 +1334,11 @@ SELECT * FROM json_http.special_keys WHERE data ->> 'dotted.key' = 'dot';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.special_keys WHERE data ->> 'dotted.key' = 'dot';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                             QUERY PLAN                                                                                                                                              
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."dotted.key" = 'dot'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."dotted.key"), nullIf(toJSONString(data.^"dotted.key"), '{}'), startsWith(dynamicType(CAST(data."dotted.key" AS Dynamic)), 'Array('), toJSONString(data."dotted.key"), toString(data."dotted.key")) = 'dot'))
 (3 rows)
 
 SELECT * FROM json_bin.special_keys WHERE data ->> 'dotted.key' = 'dot';
@@ -1311,11 +1349,11 @@ SELECT * FROM json_bin.special_keys WHERE data ->> 'dotted.key' = 'dot';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'dotted.key' = 'dot';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                             QUERY PLAN                                                                                                                                              
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."dotted.key" = 'dot'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."dotted.key"), nullIf(toJSONString(data.^"dotted.key"), '{}'), startsWith(dynamicType(CAST(data."dotted.key" AS Dynamic)), 'Array('), toJSONString(data."dotted.key"), toString(data."dotted.key")) = 'dot'))
 (3 rows)
 
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'dotted.key' = 'dot';
@@ -1326,11 +1364,11 @@ SELECT * FROM json_http.json_special_keys WHERE data ->> 'dotted.key' = 'dot';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'dotted.key' = 'dot';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                             QUERY PLAN                                                                                                                                              
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."dotted.key" = 'dot'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."dotted.key"), nullIf(toJSONString(data.^"dotted.key"), '{}'), startsWith(dynamicType(CAST(data."dotted.key" AS Dynamic)), 'Array('), toJSONString(data."dotted.key"), toString(data."dotted.key")) = 'dot'))
 (3 rows)
 
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'dotted.key' = 'dot';
@@ -1342,11 +1380,11 @@ SELECT * FROM json_bin.json_special_keys WHERE data ->> 'dotted.key' = 'dot';
 -- Key containing an apostrophe / single quote.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.special_keys WHERE data ->> 'it''s' = 'apos';
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                                                                                                               QUERY PLAN                                                                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."it's" = 'apos'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."it's"), nullIf(toJSONString(data.^"it's"), '{}'), startsWith(dynamicType(CAST(data."it's" AS Dynamic)), 'Array('), toJSONString(data."it's"), toString(data."it's")) = 'apos'))
 (3 rows)
 
 SELECT * FROM json_http.special_keys WHERE data ->> 'it''s' = 'apos';
@@ -1357,11 +1395,11 @@ SELECT * FROM json_http.special_keys WHERE data ->> 'it''s' = 'apos';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.special_keys WHERE data ->> 'it''s' = 'apos';
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                                                                                                               QUERY PLAN                                                                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."it's" = 'apos'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."it's"), nullIf(toJSONString(data.^"it's"), '{}'), startsWith(dynamicType(CAST(data."it's" AS Dynamic)), 'Array('), toJSONString(data."it's"), toString(data."it's")) = 'apos'))
 (3 rows)
 
 SELECT * FROM json_bin.special_keys WHERE data ->> 'it''s' = 'apos';
@@ -1372,11 +1410,11 @@ SELECT * FROM json_bin.special_keys WHERE data ->> 'it''s' = 'apos';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'it''s' = 'apos';
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                                                                                                               QUERY PLAN                                                                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."it's" = 'apos'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."it's"), nullIf(toJSONString(data.^"it's"), '{}'), startsWith(dynamicType(CAST(data."it's" AS Dynamic)), 'Array('), toJSONString(data."it's"), toString(data."it's")) = 'apos'))
 (3 rows)
 
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'it''s' = 'apos';
@@ -1387,11 +1425,11 @@ SELECT * FROM json_http.json_special_keys WHERE data ->> 'it''s' = 'apos';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'it''s' = 'apos';
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                                                                                                               QUERY PLAN                                                                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."it's" = 'apos'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."it's"), nullIf(toJSONString(data.^"it's"), '{}'), startsWith(dynamicType(CAST(data."it's" AS Dynamic)), 'Array('), toJSONString(data."it's"), toString(data."it's")) = 'apos'))
 (3 rows)
 
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'it''s' = 'apos';
@@ -1403,11 +1441,11 @@ SELECT * FROM json_bin.json_special_keys WHERE data ->> 'it''s' = 'apos';
 -- Key with slashes, bangs, at-signs, etc.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.special_keys WHERE data ->> 'key/with!special@chars#' = 'special';
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                QUERY PLAN                                                                                                                                                                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."key/with!special@chars#" = 'special'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."key/with!special@chars#"), nullIf(toJSONString(data.^"key/with!special@chars#"), '{}'), startsWith(dynamicType(CAST(data."key/with!special@chars#" AS Dynamic)), 'Array('), toJSONString(data."key/with!special@chars#"), toString(data."key/with!special@chars#")) = 'special'))
 (3 rows)
 
 SELECT * FROM json_http.special_keys WHERE data ->> 'key/with!special@chars#' = 'special';
@@ -1418,11 +1456,11 @@ SELECT * FROM json_http.special_keys WHERE data ->> 'key/with!special@chars#' = 
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.special_keys WHERE data ->> 'key/with!special@chars#' = 'special';
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                QUERY PLAN                                                                                                                                                                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."key/with!special@chars#" = 'special'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."key/with!special@chars#"), nullIf(toJSONString(data.^"key/with!special@chars#"), '{}'), startsWith(dynamicType(CAST(data."key/with!special@chars#" AS Dynamic)), 'Array('), toJSONString(data."key/with!special@chars#"), toString(data."key/with!special@chars#")) = 'special'))
 (3 rows)
 
 SELECT * FROM json_bin.special_keys WHERE data ->> 'key/with!special@chars#' = 'special';
@@ -1433,11 +1471,11 @@ SELECT * FROM json_bin.special_keys WHERE data ->> 'key/with!special@chars#' = '
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'key/with!special@chars#' = 'special';
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                QUERY PLAN                                                                                                                                                                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."key/with!special@chars#" = 'special'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."key/with!special@chars#"), nullIf(toJSONString(data.^"key/with!special@chars#"), '{}'), startsWith(dynamicType(CAST(data."key/with!special@chars#" AS Dynamic)), 'Array('), toJSONString(data."key/with!special@chars#"), toString(data."key/with!special@chars#")) = 'special'))
 (3 rows)
 
 SELECT * FROM json_http.json_special_keys WHERE data ->> 'key/with!special@chars#' = 'special';
@@ -1448,11 +1486,11 @@ SELECT * FROM json_http.json_special_keys WHERE data ->> 'key/with!special@chars
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'key/with!special@chars#' = 'special';
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                QUERY PLAN                                                                                                                                                                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."key/with!special@chars#" = 'special'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."key/with!special@chars#"), nullIf(toJSONString(data.^"key/with!special@chars#"), '{}'), startsWith(dynamicType(CAST(data."key/with!special@chars#" AS Dynamic)), 'Array('), toJSONString(data."key/with!special@chars#"), toString(data."key/with!special@chars#")) = 'special'))
 (3 rows)
 
 SELECT * FROM json_bin.json_special_keys WHERE data ->> 'key/with!special@chars#' = 'special';
@@ -1464,11 +1502,11 @@ SELECT * FROM json_bin.json_special_keys WHERE data ->> 'key/with!special@chars#
 -- Key that starts with a digit.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.special_keys WHERE data ->> '123numeric' = 'num';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                             QUERY PLAN                                                                                                                                              
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."123numeric" = 'num'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."123numeric"), nullIf(toJSONString(data.^"123numeric"), '{}'), startsWith(dynamicType(CAST(data."123numeric" AS Dynamic)), 'Array('), toJSONString(data."123numeric"), toString(data."123numeric")) = 'num'))
 (3 rows)
 
 SELECT * FROM json_http.special_keys WHERE data ->> '123numeric' = 'num';
@@ -1479,11 +1517,11 @@ SELECT * FROM json_http.special_keys WHERE data ->> '123numeric' = 'num';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.special_keys WHERE data ->> '123numeric' = 'num';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                             QUERY PLAN                                                                                                                                              
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."123numeric" = 'num'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."123numeric"), nullIf(toJSONString(data.^"123numeric"), '{}'), startsWith(dynamicType(CAST(data."123numeric" AS Dynamic)), 'Array('), toJSONString(data."123numeric"), toString(data."123numeric")) = 'num'))
 (3 rows)
 
 SELECT * FROM json_bin.special_keys WHERE data ->> '123numeric' = 'num';
@@ -1494,11 +1532,11 @@ SELECT * FROM json_bin.special_keys WHERE data ->> '123numeric' = 'num';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_http.json_special_keys WHERE data ->> '123numeric' = 'num';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                             QUERY PLAN                                                                                                                                              
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."123numeric" = 'num'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."123numeric"), nullIf(toJSONString(data.^"123numeric"), '{}'), startsWith(dynamicType(CAST(data."123numeric" AS Dynamic)), 'Array('), toJSONString(data."123numeric"), toString(data."123numeric")) = 'num'))
 (3 rows)
 
 SELECT * FROM json_http.json_special_keys WHERE data ->> '123numeric' = 'num';
@@ -1509,11 +1547,11 @@ SELECT * FROM json_http.json_special_keys WHERE data ->> '123numeric' = 'num';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT * FROM json_bin.json_special_keys WHERE data ->> '123numeric' = 'num';
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                                                                                                             QUERY PLAN                                                                                                                                              
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_special_keys
    Output: id, data
-   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((data."123numeric" = 'num'))
+   Remote SQL: SELECT id, data FROM json_test.special_keys WHERE ((multiIf(isNull(data."123numeric"), nullIf(toJSONString(data.^"123numeric"), '{}'), startsWith(dynamicType(CAST(data."123numeric" AS Dynamic)), 'Array('), toJSONString(data."123numeric"), toString(data."123numeric")) = 'num'))
 (3 rows)
 
 SELECT * FROM json_bin.json_special_keys WHERE data ->> '123numeric' = 'num';
@@ -1527,11 +1565,11 @@ INSERT INTO json_http.special_keys
 VALUES (3, '{"back\\nslash": "bsn", "trailing\\": "tbs"}');
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.special_keys WHERE data['back\nslash'] = '"bsn"';
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                                                                                            QUERY PLAN                                                                                             
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.special_keys
    Output: id
-   Remote SQL: SELECT id FROM json_test.special_keys WHERE ((toJSONString(data."back\\nslash") = '"bsn"'))
+   Remote SQL: SELECT id FROM json_test.special_keys WHERE ((multiIf(isNull(data."back\\nslash"), nullIf(toJSONString(data.^"back\\nslash"), '{}'), toJSONString(data."back\\nslash")) = '"bsn"'))
 (3 rows)
 
 SELECT id FROM json_http.special_keys WHERE data['back\nslash'] = '"bsn"';
@@ -1542,11 +1580,11 @@ SELECT id FROM json_http.special_keys WHERE data['back\nslash'] = '"bsn"';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.special_keys WHERE data ->> 'trailing\' = 'tbs';
-                                       QUERY PLAN                                        
------------------------------------------------------------------------------------------
+                                                                                                                                          QUERY PLAN                                                                                                                                           
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.special_keys
    Output: id
-   Remote SQL: SELECT id FROM json_test.special_keys WHERE ((data."trailing\\" = 'tbs'))
+   Remote SQL: SELECT id FROM json_test.special_keys WHERE ((multiIf(isNull(data."trailing\\"), nullIf(toJSONString(data.^"trailing\\"), '{}'), startsWith(dynamicType(CAST(data."trailing\\" AS Dynamic)), 'Array('), toJSONString(data."trailing\\"), toString(data."trailing\\")) = 'tbs'))
 (3 rows)
 
 SELECT id FROM json_bin.special_keys WHERE data ->> 'trailing\' = 'tbs';
@@ -1683,11 +1721,11 @@ SELECT jsonb_extract_path(props, 'address') FROM json_bin.events;
 -- WHERE: single-level jsonb_extract_path_text pushes down as dot notation.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE jsonb_extract_path_text(props, 'customerId') = 'C100';
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                                                                                                                     QUERY PLAN                                                                                                                                      
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.customerId = 'C100'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.customerId), nullIf(toJSONString(props.^customerId), '{}'), startsWith(dynamicType(CAST(props.customerId AS Dynamic)), 'Array('), toJSONString(props.customerId), toString(props.customerId)) = 'C100'))
 (3 rows)
 
 SELECT id FROM json_http.events WHERE jsonb_extract_path_text(props, 'customerId') = 'C100';
@@ -1698,11 +1736,11 @@ SELECT id FROM json_http.events WHERE jsonb_extract_path_text(props, 'customerId
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props, 'customerId') = 'C100';
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                                                                                                                     QUERY PLAN                                                                                                                                      
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.customerId = 'C100'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.customerId), nullIf(toJSONString(props.^customerId), '{}'), startsWith(dynamicType(CAST(props.customerId AS Dynamic)), 'Array('), toJSONString(props.customerId), toString(props.customerId)) = 'C100'))
 (3 rows)
 
 SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props, 'customerId') = 'C100';
@@ -1714,11 +1752,11 @@ SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props, 'customerId'
 -- WHERE: multi-level jsonb_extract_path_text pushes down as dot notation.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE jsonb_extract_path_text(props, 'address', 'city') = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_http.events WHERE jsonb_extract_path_text(props, 'address', 'city') = 'Paris';
@@ -1729,11 +1767,11 @@ SELECT id FROM json_http.events WHERE jsonb_extract_path_text(props, 'address', 
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props, 'address', 'city') = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props, 'address', 'city') = 'Paris';
@@ -1745,11 +1783,11 @@ SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props, 'address', '
 -- WHERE: jsonb_extract_path pushes down with toJSONString wrapping.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE jsonb_extract_path(props, 'address', 'city') = '"Paris"'::jsonb;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), toJSONString(props.address.city)) = '"Paris"'))
 (3 rows)
 
 SELECT id FROM json_http.events WHERE jsonb_extract_path(props, 'address', 'city') = '"Paris"'::jsonb;
@@ -1760,11 +1798,11 @@ SELECT id FROM json_http.events WHERE jsonb_extract_path(props, 'address', 'city
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE jsonb_extract_path(props, 'address', 'city') = '"Paris"'::jsonb;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), toJSONString(props.address.city)) = '"Paris"'))
 (3 rows)
 
 SELECT id FROM json_bin.events WHERE jsonb_extract_path(props, 'address', 'city') = '"Paris"'::jsonb;
@@ -1776,11 +1814,11 @@ SELECT id FROM json_bin.events WHERE jsonb_extract_path(props, 'address', 'city'
 -- WHERE: chained jsonb subscripts push down as dot notation.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE props['address']['city'] = '"Paris"';
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), toJSONString(props.address.city)) = '"Paris"'))
 (3 rows)
 
 SELECT id FROM json_http.events WHERE props['address']['city'] = '"Paris"';
@@ -1791,11 +1829,11 @@ SELECT id FROM json_http.events WHERE props['address']['city'] = '"Paris"';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE props['address']['city'] = '"Paris"';
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), toJSONString(props.address.city)) = '"Paris"'))
 (3 rows)
 
 SELECT id FROM json_bin.events WHERE props['address']['city'] = '"Paris"';
@@ -1989,11 +2027,11 @@ SELECT json_extract_path(props, 'address') FROM json_bin.json_events;
 -- WHERE: single-level json_extract_path_text pushes down as dot notation.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.json_events WHERE json_extract_path_text(props, 'customerId') = 'C100';
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                                                                                                                     QUERY PLAN                                                                                                                                      
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.customerId = 'C100'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.customerId), nullIf(toJSONString(props.^customerId), '{}'), startsWith(dynamicType(CAST(props.customerId AS Dynamic)), 'Array('), toJSONString(props.customerId), toString(props.customerId)) = 'C100'))
 (3 rows)
 
 SELECT id FROM json_http.json_events WHERE json_extract_path_text(props, 'customerId') = 'C100';
@@ -2004,11 +2042,11 @@ SELECT id FROM json_http.json_events WHERE json_extract_path_text(props, 'custom
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.json_events WHERE json_extract_path_text(props, 'customerId') = 'C100';
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                                                                                                                     QUERY PLAN                                                                                                                                      
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.customerId = 'C100'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.customerId), nullIf(toJSONString(props.^customerId), '{}'), startsWith(dynamicType(CAST(props.customerId AS Dynamic)), 'Array('), toJSONString(props.customerId), toString(props.customerId)) = 'C100'))
 (3 rows)
 
 SELECT id FROM json_bin.json_events WHERE json_extract_path_text(props, 'customerId') = 'C100';
@@ -2020,11 +2058,11 @@ SELECT id FROM json_bin.json_events WHERE json_extract_path_text(props, 'custome
 -- WHERE: multi-level json_extract_path_text pushes down as dot notation.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.json_events WHERE json_extract_path_text(props, 'address', 'city') = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_http.json_events WHERE json_extract_path_text(props, 'address', 'city') = 'Paris';
@@ -2035,11 +2073,11 @@ SELECT id FROM json_http.json_events WHERE json_extract_path_text(props, 'addres
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.json_events WHERE json_extract_path_text(props, 'address', 'city') = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_bin.json_events WHERE json_extract_path_text(props, 'address', 'city') = 'Paris';
@@ -2051,12 +2089,13 @@ SELECT id FROM json_bin.json_events WHERE json_extract_path_text(props, 'address
 -- WHERE: json_extract_path pushes down with toJSONString wrapping.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.json_events WHERE json_extract_path(props, 'address', 'city')::text = '"Paris"';
-                                                      QUERY PLAN                                                      
-----------------------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((CAST(toJSONString(props.address.city) AS String) = '"Paris"'))
-(3 rows)
+   Filter: ((json_extract_path(json_events.props, VARIADIC '{address,city}'::text[]))::text = '"Paris"'::text)
+   Remote SQL: SELECT id, props FROM json_test.events
+(4 rows)
 
 SELECT id FROM json_http.json_events WHERE json_extract_path(props, 'address', 'city')::text = '"Paris"';
  id 
@@ -2066,12 +2105,13 @@ SELECT id FROM json_http.json_events WHERE json_extract_path(props, 'address', '
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.json_events WHERE json_extract_path(props, 'address', 'city')::text = '"Paris"';
-                                                      QUERY PLAN                                                      
-----------------------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((CAST(toJSONString(props.address.city) AS String) = '"Paris"'))
-(3 rows)
+   Filter: ((json_extract_path(json_events.props, VARIADIC '{address,city}'::text[]))::text = '"Paris"'::text)
+   Remote SQL: SELECT id, props FROM json_test.events
+(4 rows)
 
 SELECT id FROM json_bin.json_events WHERE json_extract_path(props, 'address', 'city')::text = '"Paris"';
  id 
@@ -2162,11 +2202,11 @@ SELECT jsonb_agg(id ORDER BY id) FROM json_http.json_events;
 -- jsonb #>> and #> path operators push down as dot notation.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE props #>> '{address,city}' = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_http.events WHERE props #>> '{address,city}' = 'Paris';
@@ -2177,11 +2217,11 @@ SELECT id FROM json_http.events WHERE props #>> '{address,city}' = 'Paris';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE props #> '{address,city}' = '"Paris"'::jsonb;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), toJSONString(props.address.city)) = '"Paris"'))
 (3 rows)
 
 SELECT id FROM json_http.events WHERE props #> '{address,city}' = '"Paris"'::jsonb;
@@ -2192,11 +2232,11 @@ SELECT id FROM json_http.events WHERE props #> '{address,city}' = '"Paris"'::jso
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE props #>> '{address,city}' = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_bin.events WHERE props #>> '{address,city}' = 'Paris';
@@ -2207,11 +2247,11 @@ SELECT id FROM json_bin.events WHERE props #>> '{address,city}' = 'Paris';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE props #> '{address,city}' = '"Paris"'::jsonb;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), toJSONString(props.address.city)) = '"Paris"'))
 (3 rows)
 
 SELECT id FROM json_bin.events WHERE props #> '{address,city}' = '"Paris"'::jsonb;
@@ -2273,11 +2313,11 @@ SELECT props #>> '{address,city}' FROM json_http.events ORDER BY id;
 -- json #>> and #> path operators push down as dot notation.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.json_events WHERE props #>> '{address,city}' = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_http.json_events WHERE props #>> '{address,city}' = 'Paris';
@@ -2288,11 +2328,11 @@ SELECT id FROM json_http.json_events WHERE props #>> '{address,city}' = 'Paris';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.json_events WHERE props #> '{address,city}' IS NOT NULL;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) IS NOT NULL))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), toJSONString(props.address.city)) IS NOT NULL))
 (3 rows)
 
 SELECT id FROM json_http.json_events WHERE props #> '{address,city}' IS NOT NULL;
@@ -2304,11 +2344,11 @@ SELECT id FROM json_http.json_events WHERE props #> '{address,city}' IS NOT NULL
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.json_events WHERE props #>> '{address,city}' = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_bin.json_events WHERE props #>> '{address,city}' = 'Paris';
@@ -2319,11 +2359,11 @@ SELECT id FROM json_bin.json_events WHERE props #>> '{address,city}' = 'Paris';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.json_events WHERE props #> '{address,city}' IS NOT NULL;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) IS NOT NULL))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), toJSONString(props.address.city)) IS NOT NULL))
 (3 rows)
 
 SELECT id FROM json_bin.json_events WHERE props #> '{address,city}' IS NOT NULL;
@@ -2373,11 +2413,11 @@ SELECT id FROM json_http.events WHERE props #>> '{a,1}' = '2';
 -- Chained JSON path operations push down as one path.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE (props -> 'address') ->> 'city' = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_http.events WHERE (props -> 'address') ->> 'city' = 'Paris';
@@ -2388,11 +2428,11 @@ SELECT id FROM json_http.events WHERE (props -> 'address') ->> 'city' = 'Paris';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE (props #> '{address}') #>> '{city}' = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_http.events WHERE (props #> '{address}') #>> '{city}' = 'Paris';
@@ -2403,11 +2443,11 @@ SELECT id FROM json_http.events WHERE (props #> '{address}') #>> '{city}' = 'Par
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props #> '{address}', 'city') = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props #> '{address}', 'city') = 'Paris';
@@ -2418,11 +2458,11 @@ SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props #> '{address}
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE props['address'] ->> 'city' = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_bin.events WHERE props['address'] ->> 'city' = 'Paris';
@@ -2433,11 +2473,11 @@ SELECT id FROM json_bin.events WHERE props['address'] ->> 'city' = 'Paris';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE (props -> 'address')['city'] = '"Paris"';
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.city) = '"Paris"'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), toJSONString(props.address.city)) = '"Paris"'))
 (3 rows)
 
 SELECT id FROM json_http.events WHERE (props -> 'address')['city'] = '"Paris"';
@@ -2448,11 +2488,11 @@ SELECT id FROM json_http.events WHERE (props -> 'address')['city'] = '"Paris"';
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE ((props #> '{}') -> 'address') -> 'zip' = '"SW1A"';
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                                                                       QUERY PLAN                                                                                       
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((toJSONString(props.address.zip) = '"SW1A"'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.zip), nullIf(toJSONString(props.^address.zip), '{}'), toJSONString(props.address.zip)) = '"SW1A"'))
 (3 rows)
 
 SELECT id FROM json_bin.events WHERE ((props #> '{}') -> 'address') -> 'zip' = '"SW1A"';
@@ -2463,11 +2503,11 @@ SELECT id FROM json_bin.events WHERE ((props #> '{}') -> 'address') -> 'zip' = '
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.json_events WHERE (props -> 'address') ->> 'city' = 'Paris';
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_http.json_events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.address.city = 'Paris'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.address.city), nullIf(toJSONString(props.^address.city), '{}'), startsWith(dynamicType(CAST(props.address.city AS Dynamic)), 'Array('), toJSONString(props.address.city), toString(props.address.city)) = 'Paris'))
 (3 rows)
 
 SELECT id FROM json_http.json_events WHERE (props -> 'address') ->> 'city' = 'Paris';
@@ -2479,11 +2519,11 @@ SELECT id FROM json_http.json_events WHERE (props -> 'address') ->> 'city' = 'Pa
 -- -> reads '1' as a key, never an array index, the same as ClickHouse.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE (props -> 'a') ->> '1' = 'key';
-                                 QUERY PLAN                                  
------------------------------------------------------------------------------
+                                                                                                                        QUERY PLAN                                                                                                                         
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on json_bin.events
    Output: id
-   Remote SQL: SELECT id FROM json_test.events WHERE ((props.a."1" = 'key'))
+   Remote SQL: SELECT id FROM json_test.events WHERE ((multiIf(isNull(props.a."1"), nullIf(toJSONString(props.^a."1"), '{}'), startsWith(dynamicType(CAST(props.a."1" AS Dynamic)), 'Array('), toJSONString(props.a."1"), toString(props.a."1")) = 'key'))
 (3 rows)
 
 SELECT id FROM json_bin.events WHERE (props -> 'a') ->> '1' = 'key';
@@ -2544,22 +2584,141 @@ SELECT id FROM json_http.events WHERE ((props ->> 'address')::jsonb) ->> 'city' 
    Remote SQL: SELECT id, props FROM json_test.events
 (4 rows)
 
+-- A path value is Dynamic: ->>, #>> and -> convert it to text or JSON
+-- text, so comparisons, string functions, GROUP BY and max() see text, and a
+-- key holding an object reads as the sub-object (#573).
+CALL clickhouse_perform('json_admin', $$
+    CREATE TABLE json_test.mixed (id Int32, j JSON) ENGINE = MergeTree ORDER BY id
+$$);
+CALL clickhouse_perform('json_admin', $$
+    INSERT INTO json_test.mixed VALUES
+        (1, '{"a": 1, "b": "x", "c": {"d": "e"}, "f": true, "s": "a/b"}'),
+        (2, '{"a": "1", "b": "y", "f": false}'),
+        (3, '{"a": 2.5, "b": ["x"]}')
+$$);
+CREATE FOREIGN TABLE json_bin.mixed (id integer, j jsonb)
+    SERVER binary_json_loopback OPTIONS (table_name 'mixed');
+CREATE FOREIGN TABLE json_http.mixed (id integer, j jsonb)
+    SERVER http_json_loopback OPTIONS (table_name 'mixed');
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.mixed WHERE j ->> 'b' = 'x';
+                                                                                                   QUERY PLAN                                                                                                   
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Foreign Scan on json_bin.mixed
+   Output: id
+   Remote SQL: SELECT id FROM json_test.mixed WHERE ((multiIf(isNull(j.b), nullIf(toJSONString(j.^b), '{}'), startsWith(dynamicType(CAST(j.b AS Dynamic)), 'Array('), toJSONString(j.b), toString(j.b)) = 'x'))
+(3 rows)
+
+SELECT id FROM json_bin.mixed WHERE j ->> 'b' = 'x' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+SELECT id FROM json_http.mixed WHERE j ->> 'b' = 'x' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+SELECT id FROM json_bin.mixed WHERE j ->> 'f' = '1' ORDER BY id;
+ id 
+----
+(0 rows)
+
+SELECT id FROM json_bin.mixed WHERE j ->> 'f' = 'true' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+SELECT id FROM json_bin.mixed WHERE j ->> 'a' LIKE '1%' ORDER BY id;
+ id 
+----
+  1
+  2
+(2 rows)
+
+SELECT id FROM json_bin.mixed WHERE length(j ->> 'a') = 1 ORDER BY id;
+ id 
+----
+  1
+  2
+(2 rows)
+
+SELECT id, j ->> 'b' FROM json_bin.mixed GROUP BY 1, 2 ORDER BY 1;
+ id | ?column? 
+----+----------
+  1 | x
+  2 | y
+  3 | ["x"]
+(3 rows)
+
+SELECT max(j ->> 'b') FROM json_bin.mixed WHERE id < 3;
+ max 
+-----
+ y
+(1 row)
+
+SELECT id FROM json_bin.mixed WHERE j -> 'c' IS NOT NULL ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+SELECT id FROM json_bin.mixed WHERE j ->> 'c' IS NOT NULL ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+SELECT id FROM json_bin.mixed WHERE j #>> '{c,d}' = 'e' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+SELECT id FROM json_bin.mixed WHERE j['c'] IS NOT NULL ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
+-- jsonb to text casts evaluate locally: ClickHouse prints JSON as {"k":1}.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.mixed WHERE (j -> 'c')::text = '{"d": "e"}';
+                           QUERY PLAN                            
+-----------------------------------------------------------------
+ Foreign Scan on json_bin.mixed
+   Output: id
+   Filter: (((mixed.j -> 'c'::text))::text = '{"d": "e"}'::text)
+   Remote SQL: SELECT id, j FROM json_test.mixed
+(4 rows)
+
+SELECT id FROM json_bin.mixed WHERE (j -> 'c')::text = '{"d": "e"}' ORDER BY id;
+ id 
+----
+  1
+(1 row)
+
 CALL clickhouse_perform('json_admin', 'DROP DATABASE json_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER binary_json_loopback;
 DROP USER MAPPING FOR CURRENT_USER SERVER http_json_loopback;
 DROP SERVER binary_json_loopback CASCADE;
-NOTICE:  drop cascades to 6 other objects
+NOTICE:  drop cascades to 7 other objects
 DETAIL:  drop cascades to foreign table json_bin.things
 drop cascades to foreign table json_bin.json_things
 drop cascades to foreign table json_bin.special_keys
 drop cascades to foreign table json_bin.json_special_keys
 drop cascades to foreign table json_bin.events
 drop cascades to foreign table json_bin.json_events
+drop cascades to foreign table json_bin.mixed
 DROP SERVER http_json_loopback CASCADE;
-NOTICE:  drop cascades to 6 other objects
+NOTICE:  drop cascades to 7 other objects
 DETAIL:  drop cascades to foreign table json_http.things
 drop cascades to foreign table json_http.json_things
 drop cascades to foreign table json_http.special_keys
 drop cascades to foreign table json_http.json_special_keys
 drop cascades to foreign table json_http.events
 drop cascades to foreign table json_http.json_events
+drop cascades to foreign table json_http.mixed

@@ -165,6 +165,10 @@ All notable changes to this project will be documented in this file. It uses the
     interval constant that has months or a fraction of a second ([#571]).
 *   Fixed the `http` driver cutting each setting off at about 500 bytes, which
     could silently change the results of a query ([#520]).
+*   Fixed JSON `->>`, `#>>`, `->`, `#>`, and subscripts in ClickHouse, which
+    returned a `Dynamic` value instead of text: comparisons converted the
+    other operand to the type in the row, string functions, `GROUP BY`, and
+    `max()` failed, and a key holding an object read as `NULL` ([#573]).
 
 ### 🚀 Distribution
 
@@ -249,6 +253,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#571 date + n * interval '1 day' adds 86400 days per n"
   [#520]: https://github.com/ClickHouse/pg_clickhouse/issues/520
     "ClickHouse/pg_clickhouse#520 The http driver cuts every setting at about 500 bytes"
+  [#573]: https://github.com/ClickHouse/pg_clickhouse/issues/573
+    "ClickHouse/pg_clickhouse#573 JSON ->>, #>>, ->: the pushed-down value is a Dynamic subcolumn, not text"
 
 ## [v0.11.1] — 2026-11-09
 
