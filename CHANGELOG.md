@@ -1015,7 +1015,7 @@ pg_clickhouse v0.3 will get its benefits on reload without needing to
   [#285]: https://github.com/ClickHouse/pg_clickhouse/pull/285
     "ClickHouse/pg_clickhouse#285 Don't use `IN` for empty array (`ANY('{}')`)"
 
-## [v0.3.1] — 2026-05-02
+## [v0.3.1] — 2026-06-02
 
 This release makes binary-only changes. Once installed, any existing use of
 pg_clickhouse v0.3 will get its benefits on reload without needing to
