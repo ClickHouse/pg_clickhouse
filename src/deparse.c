@@ -246,6 +246,8 @@ static void
 deparseParam(Param* node, deparse_expr_cxt* context);
 static void
 deparseSubscriptingRef(SubscriptingRef* node, deparse_expr_cxt* context);
+static bool
+deparseJsonPath(Node* node, deparse_expr_cxt* context);
 static void
 deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context);
 static void
@@ -933,6 +935,131 @@ is_numeric_text(Datum d) {
     return numeric;
 }
 
+/*
+ * Return the column a JSON path starts from and append its keys to *keys, or
+ * NULL if node is not a path of constant keys on a column. A path is any chain
+ * of ->, ->>, #>, #>>, jsonb_extract_path[_text]() and jsonb subscripts, so
+ * (col -> 'a') #>> '{b,c}' is col with keys a, b, c.
+ */
+static Var*
+json_path(Node* node, List** keys) {
+    Node* base;
+    Const* key;
+
+    if (IsA(node, Var)) {
+        return (Var*)node;
+    }
+
+    if (IsA(node, SubscriptingRef)) {
+        SubscriptingRef* ar = (SubscriptingRef*)node;
+        ListCell* lc;
+
+        if (ar->refcontainertype != JSONBOID || ar->refassgnexpr != NULL) {
+            return NULL;
+        }
+        Var* col = json_path((Node*)ar->refexpr, keys);
+        if (col == NULL) {
+            return NULL;
+        }
+        foreach (lc, ar->refupperindexpr) {
+            key = lfirst(lc);
+
+            /* PostgreSQL also interprets numeric text as array indexes. */
+            if (!is_nonnull_const(key) || key->consttype != TEXTOID ||
+                is_numeric_text(key->constvalue)) {
+                return NULL;
+            }
+            *keys = lappend(*keys, TextDatumGetCString(key->constvalue));
+        }
+        return col;
+    }
+
+    Oid funcid;
+    List* args;
+    if (IsA(node, OpExpr)) {
+        funcid = get_opcode(((OpExpr*)node)->opno);
+        args   = ((OpExpr*)node)->args;
+    } else if (IsA(node, FuncExpr)) {
+        funcid = ((FuncExpr*)node)->funcid;
+        args   = ((FuncExpr*)node)->args;
+    } else {
+        return NULL;
+    }
+    if (list_length(args) != 2 || !is_nonnull_const(lsecond(args))) {
+        return NULL;
+    }
+    base = linitial(args);
+    key  = lsecond(args);
+
+    switch (funcid) {
+    case F_JSONB_OBJECT_FIELD:
+    case F_JSON_OBJECT_FIELD:
+    case F_JSONB_OBJECT_FIELD_TEXT:
+    case F_JSON_OBJECT_FIELD_TEXT: {
+        if (key->consttype != TEXTOID) {
+            return NULL;
+        }
+        Var* col = json_path(base, keys);
+        if (col != NULL) {
+            *keys = lappend(*keys, TextDatumGetCString(key->constvalue));
+        }
+        return col;
+    }
+    case F_JSONB_EXTRACT_PATH:
+    case F_JSON_EXTRACT_PATH:
+    case F_JSONB_EXTRACT_PATH_TEXT:
+    case F_JSON_EXTRACT_PATH_TEXT: {
+        ArrayType* path = DatumGetArrayTypeP(key->constvalue);
+        Datum* elems;
+        int nelems;
+
+        if (array_contains_nulls(path)) {
+            return NULL;
+        }
+        Var* col = json_path(base, keys);
+        if (col == NULL) {
+            return NULL;
+        }
+        deconstruct_array(
+            path, TEXTOID, -1, false, TYPALIGN_INT, &elems, NULL, &nelems
+        );
+        for (int i = 0; i < nelems; i++) {
+            /* PostgreSQL also interprets numeric text as array indexes. */
+            if (is_numeric_text(elems[i])) {
+                return NULL;
+            }
+            *keys = lappend(*keys, TextDatumGetCString(elems[i]));
+        }
+        return col;
+    }
+    default:
+        return NULL;
+    }
+}
+
+/* True for -> and ->> with an integer index, which ClickHouse has no form of */
+static bool
+is_json_array_element(Oid funcid) {
+    switch (funcid) {
+    case F_JSONB_ARRAY_ELEMENT:
+    case F_JSONB_ARRAY_ELEMENT_TEXT:
+    case F_JSON_ARRAY_ELEMENT:
+    case F_JSON_ARRAY_ELEMENT_TEXT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* True if node is a JSON path; walk its column, the only value it ships. */
+static bool
+json_path_ok(Node* node, foreign_glob_cxt* glob_cxt) {
+    List* keys = NIL;
+    Var* col   = json_path(node, &keys);
+
+    return col != NULL && foreign_expr_walker((Node*)col, glob_cxt, EXPR_CTX_EXACT);
+}
+
 /* Datetime +/- interval, which deparseIntervalOp handles */
 static bool
 is_datetime_interval_op(OpExpr* oe) {
@@ -1172,22 +1299,10 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         }
 
         if (ar->refcontainertype == JSONBOID) {
-            /* Only constant text keys on a column map to JSON sub-columns */
-            if (!IsA(ar->refexpr, Var)) {
+            if (!json_path_ok(node, glob_cxt)) {
                 return false;
             }
-            ListCell* lc;
-            foreach (lc, ar->refupperindexpr) {
-                Const* key = lfirst(lc);
-                if (!is_nonnull_const(key) || key->consttype != TEXTOID) {
-                    return false;
-                }
-
-                /* PostgreSQL also interprets numeric text as array indexes. */
-                if (is_numeric_text(key->constvalue)) {
-                    return false;
-                }
-            }
+            break;
         } else if (!type_is_array(ar->refcontainertype)) {
             return false;
         }
@@ -1219,6 +1334,10 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
          * semantics on remote side.
          */
         if (!chfdw_is_shippable(node, fe->funcid, ProcedureRelationId, fpinfo, &cdef)) {
+            return false;
+        }
+
+        if (is_json_array_element(fe->funcid)) {
             return false;
         }
 
@@ -1262,25 +1381,12 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         /*
          * jsonb?_extract_path_text / jsonb?_extract_path are always
          * presented by the planner in variadic form: two args where
-         * the second is a text[] constant.  Allow them through the
-         * variadic gate when the first is a column; only recurse on it.
+         * the second is a text[] constant. Allow them through the
+         * variadic gate when they form a JSON path.
          */
         if (cdef && (cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
                      cdef->cf_type == CF_JSON_EXTRACT_PATH)) {
-            if (list_length(fe->args) != 2 || !IsA(linitial(fe->args), Var) ||
-                !is_nonnull_const(lsecond(fe->args))) {
-                return false;
-            }
-
-            Const* path = (Const*)lsecond(fe->args);
-            if (array_contains_nulls(DatumGetArrayTypeP(path->constvalue))) {
-                return false;
-            }
-
-            /* Only recurse on the column expression. */
-            if (!foreign_expr_walker(
-                    (Node*)linitial(fe->args), glob_cxt, EXPR_CTX_EXACT
-                )) {
+            if (!json_path_ok(node, glob_cxt)) {
                 return false;
             }
             break;
@@ -1349,49 +1455,20 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
 
         cdef = chfdw_check_for_custom_operator(oe->opno, NULL);
 
-        /*
-         * Only JSON paths on a column map to ClickHouse sub-columns. In a
-         * chain such as (col -> 'a') ->> 'b', the inner step deparses to
-         * toJSONString(col.a), and ClickHouse rejects toJSONString(col.a).b.
-         */
-        if (cdef &&
-            (cdef->cf_type == CF_JSON_FETCHVAL ||
-             cdef->cf_type == CF_JSON_FETCHVAL_TEXT ||
-             cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
-             cdef->cf_type == CF_JSON_EXTRACT_PATH) &&
-            !IsA(linitial(oe->args), Var)) {
+        /* ClickHouse reads col -> 0 as a lambda. */
+        if (is_json_array_element(get_opcode(oe->opno))) {
             return false;
         }
 
         /*
-         * The #> and #>> path keys become dot-notation names, not a value
-         * sent to ClickHouse, so only the column needs checking.
+         * JSON path keys become dot-notation names, not values sent to
+         * ClickHouse, so only the column needs checking.
          */
-        if (cdef && (cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
+        if (cdef && (cdef->cf_type == CF_JSON_FETCHVAL ||
+                     cdef->cf_type == CF_JSON_FETCHVAL_TEXT ||
+                     cdef->cf_type == CF_JSON_EXTRACT_PATH_TEXT ||
                      cdef->cf_type == CF_JSON_EXTRACT_PATH)) {
-            if (list_length(oe->args) != 2 || !is_nonnull_const(lsecond(oe->args))) {
-                return false;
-            }
-
-            ArrayType* path =
-                DatumGetArrayTypeP(((Const*)lsecond(oe->args))->constvalue);
-            if (array_contains_nulls(path)) {
-                return false;
-            }
-
-            /* PostgreSQL also interprets numeric text as array indexes. */
-            Datum* keys;
-            int nkeys;
-            deconstruct_array(
-                path, TEXTOID, -1, false, TYPALIGN_INT, &keys, NULL, &nkeys
-            );
-            for (int i = 0; i < nkeys; i++) {
-                if (is_numeric_text(keys[i])) {
-                    return false;
-                }
-            }
-
-            if (!foreign_expr_walker(linitial(oe->args), glob_cxt, EXPR_CTX_EXACT)) {
+            if (!IsA(node, OpExpr) || !json_path_ok(node, glob_cxt)) {
                 return false;
             }
             break;
@@ -4378,27 +4455,14 @@ deparseGuardedNotIn(SubPlan* subplan, deparse_expr_cxt* context) {
 }
 
 /*
- * Deparse an array subscript expression, or jsonb subscripts as
- * toJSONString(col."k1"."k2")
+ * Deparse an array subscript expression, or jsonb subscripts as a JSON path
  */
 static void
 deparseSubscriptingRef(SubscriptingRef* node, deparse_expr_cxt* context) {
     StringInfo buf = context->buf;
 
     if (node->refcontainertype == JSONBOID) {
-        ListCell* lc;
-
-        appendStringInfoString(buf, "toJSONString(");
-        deparseExpr(node->refexpr, context);
-        foreach (lc, node->refupperindexpr) {
-            Const* key = lfirst(lc);
-
-            appendStringInfoChar(buf, '.');
-            appendStringInfoString(
-                buf, pgch_quote_ch_ident(TextDatumGetCString(key->constvalue))
-            );
-        }
-        appendStringInfoChar(buf, ')');
+        deparseJsonPath((Node*)node, context);
     } else if (node->reflowerindexpr != NIL) {
         /*
          * Slice: CH doesn't support [L:U] syntax, emit arraySlice(). PG slice
@@ -4453,51 +4517,44 @@ deparseSubscriptingRef(SubscriptingRef* node, deparse_expr_cxt* context) {
 }
 
 /*
- * Deparse jsonb_extract_path_text() / jsonb_extract_path() and the #>> / #>
- * operators into ClickHouse JSON dot notation.
+ * Deparse a JSON path, as found by json_path(), into ClickHouse JSON dot
+ * notation. Return false if node is not a path.
  *
- *   jsonb_extract_path_text(col, 'k1', 'k2') → col."k1"."k2"
+ *   col ->> 'k1'                             → col."k1"
  *   col #>> '{k1,k2}'                        → col."k1"."k2"
- *   jsonb_extract_path(col, 'k1')            → toJSONString(col."k1")
- *   col #> '{k1}'                            → toJSONString(col."k1")
+ *   (col -> 'k1') ->> 'k2'                   → col."k1"."k2"
+ *   jsonb_extract_path_text(col, 'k1', 'k2') → col."k1"."k2"
+ *   col -> 'k1', col['k1'], col #> '{k1}'    → toJSONString(col."k1")
  *   col #>> '{}'                             → toJSONString(col)
  *
- * The planner presents the functions in variadic form, and the operators
- * natively: two args where the second is a text[] constant holding the path
- * keys. An empty path always wraps: the bare column is JSON, not text.
+ * A path that returns JSON wraps in toJSONString(), and so does an empty one:
+ * the bare column is JSON, not text.
  */
-static void
-deparseJsonbExtractPath(List* args, deparse_expr_cxt* context, bool return_as_json) {
+static bool
+deparseJsonPath(Node* node, deparse_expr_cxt* context) {
     StringInfo buf = context->buf;
-    Const* arr     = (Const*)lsecond(args);
-    ArrayType* array;
-    Datum* elems;
-    bool* nulls;
-    int nelems;
+    List* keys     = NIL;
+    Var* col       = json_path(node, &keys);
+    ListCell* lc;
     bool wrap;
 
-    /* Second arg is text[] with path keys → dot notation. */
-    array = DatumGetArrayTypeP(arr->constvalue);
-    deconstruct_array(array, TEXTOID, -1, false, TYPALIGN_INT, &elems, &nulls, &nelems);
-    wrap = return_as_json || nelems == 0;
+    if (col == NULL) {
+        return false;
+    }
+    wrap = exprType(node) != TEXTOID || keys == NIL;
 
     if (wrap) {
         appendStringInfoString(buf, "toJSONString(");
     }
-
-    /* First arg is the JSONB column expression. */
-    deparseExpr((Expr*)linitial(args), context);
-
-    for (int i = 0; i < nelems; i++) {
-        char* key = TextDatumGetCString(elems[i]);
-
+    deparseExpr((Expr*)col, context);
+    foreach (lc, keys) {
         appendStringInfoChar(buf, '.');
-        appendStringInfoString(buf, pgch_quote_ch_ident(key));
+        appendStringInfoString(buf, pgch_quote_ch_ident(lfirst(lc)));
     }
-
     if (wrap) {
         appendStringInfoChar(buf, ')');
     }
+    return true;
 }
 
 /*
@@ -4994,9 +5051,7 @@ deparseFuncExpr(FuncExpr* node, deparse_expr_cxt* context) {
         switch (cdef->cf_type) {
         case CF_JSON_EXTRACT_PATH_TEXT:
         case CF_JSON_EXTRACT_PATH: {
-            deparseJsonbExtractPath(
-                node->args, context, cdef->cf_type == CF_JSON_EXTRACT_PATH
-            );
+            deparseJsonPath((Node*)node, context);
             return;
         }
         case CF_CURRENT_DATABASE: {
@@ -5782,47 +5837,14 @@ deparseOpExpr(OpExpr* node, deparse_expr_cxt* context) {
             goto cleanup;
         } break;
         case CF_JSON_FETCHVAL:
-        case CF_JSON_FETCHVAL_TEXT: {
-            Expr* arg1 = linitial(node->args);
-            Expr* arg2 = lsecond(node->args);
-
-            /*
-             * Convert jsonb ->> 'key' to ClickHouse dot notation:
-             * column.key Convert jsonb -> 'key' to JSON-wrapped dot
-             * notation: toJSONString(column.key) The -> operator
-             * returns jsonb, so we need to wrap the result with
-             * toJSONString() for type compatibility.
-             */
-            if (IsA(arg2, Const)) {
-                Const* key = (Const*)arg2;
-
-                if (key->consttype == TEXTOID && !key->constisnull) {
-                    char* keyval = TextDatumGetCString(key->constvalue);
-
-                    if (cdef->cf_type == CF_JSON_FETCHVAL) {
-                        appendStringInfoString(buf, "toJSONString(");
-                    }
-
-                    deparseExpr(arg1, context);
-                    appendStringInfoChar(buf, '.');
-                    appendStringInfoString(buf, pgch_quote_ch_ident(keyval));
-
-                    if (cdef->cf_type == CF_JSON_FETCHVAL) {
-                        appendStringInfoChar(buf, ')');
-                    }
-
-                    pfree(keyval);
-                    goto cleanup;
-                }
-            }
-            /* Non-text key: fall through to standard deparse */
-        } break;
+        case CF_JSON_FETCHVAL_TEXT:
         case CF_JSON_EXTRACT_PATH_TEXT:
         case CF_JSON_EXTRACT_PATH:
-            deparseJsonbExtractPath(
-                node->args, context, cdef->cf_type == CF_JSON_EXTRACT_PATH
-            );
-            goto cleanup;
+            if (deparseJsonPath((Node*)node, context)) {
+                goto cleanup;
+            }
+            /* Not a path: fall through to standard deparse */
+            break;
         case CF_OPERATOR_FUNC: {
             /* ClickHouse picks narrower or unsigned types from integer args */
             char* cast = node->opresulttype == INT2OID ||
