@@ -2075,6 +2075,10 @@ evaluated locally in other multibyte encodings:
     syntax]. Pushdown requires a column with constant, non-NULL text
     subscripts. Integer, numeric text, and non-constant subscripts evaluate
     locally.
+*   Chains of the JSON operators above, such as `(data -> 'a') ->> 'b'` or
+    `data['a'] #>> '{b,c}'`, push down as a single path when every step meets
+    its own requirements. `->` and `->>` with an integer index evaluate
+    locally.
 *   `-` (date subtraction): [dateDiff]
 *   `/` (integer division): [intDiv]
 *   `^` (exponent): [pow]

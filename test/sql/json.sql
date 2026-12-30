@@ -765,7 +765,7 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE props #>> '{a,1}' = '2';
 SELECT id FROM json_http.events WHERE props #>> '{a,1}' = '2';
 
--- Chained JSON path operations evaluate locally.
+-- Chained JSON path operations push down as one path.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_http.events WHERE (props -> 'address') ->> 'city' = 'Paris';
 SELECT id FROM json_http.events WHERE (props -> 'address') ->> 'city' = 'Paris';
@@ -775,6 +775,34 @@ SELECT id FROM json_http.events WHERE (props #> '{address}') #>> '{city}' = 'Par
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props #> '{address}', 'city') = 'Paris';
 SELECT id FROM json_bin.events WHERE jsonb_extract_path_text(props #> '{address}', 'city') = 'Paris';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.events WHERE props['address'] ->> 'city' = 'Paris';
+SELECT id FROM json_bin.events WHERE props['address'] ->> 'city' = 'Paris';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_http.events WHERE (props -> 'address')['city'] = '"Paris"';
+SELECT id FROM json_http.events WHERE (props -> 'address')['city'] = '"Paris"';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.events WHERE ((props #> '{}') -> 'address') -> 'zip' = '"SW1A"';
+SELECT id FROM json_bin.events WHERE ((props #> '{}') -> 'address') -> 'zip' = '"SW1A"';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_http.json_events WHERE (props -> 'address') ->> 'city' = 'Paris';
+SELECT id FROM json_http.json_events WHERE (props -> 'address') ->> 'city' = 'Paris';
+-- -> reads '1' as a key, never an array index, the same as ClickHouse.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_bin.events WHERE (props -> 'a') ->> '1' = 'key';
+SELECT id FROM json_bin.events WHERE (props -> 'a') ->> '1' = 'key';
+
+-- Numeric #> keys, integer -> indexes, and casts evaluate locally.
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_http.events WHERE (props #> '{a,1}') #>> '{}' = 'key';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_http.events WHERE (props -> 'a') -> 1 = '"2"';
+SELECT id FROM json_http.events WHERE (props -> 'a') -> 1 = '"2"';
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_http.events WHERE props -> 0 IS NOT NULL;
+SELECT id FROM json_http.events WHERE props -> 0 IS NOT NULL;
+EXPLAIN (VERBOSE, COSTS OFF)
+SELECT id FROM json_http.events WHERE ((props ->> 'address')::jsonb) ->> 'city' = 'Paris';
 
 CALL clickhouse_perform('json_admin', 'DROP DATABASE json_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER binary_json_loopback;

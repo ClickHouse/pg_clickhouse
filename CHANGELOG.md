@@ -27,6 +27,10 @@ All notable changes to this project will be documented in this file. It uses the
     elements. Chained JSON paths such as `(data -> 'a') ->> 'b'` now
     evaluate in Postgres instead of failing in ClickHouse. Thanks to @deeox
     for the PR ([#470])!
+*   Added support for pushing down chained JSON paths such as
+    `(data -> 'a') ->> 'b'` and `data['a'] #>> '{b,c}'` as one ClickHouse
+    sub-column path. `->` and `->>` with an integer index now evaluate in
+    Postgres instead of failing in ClickHouse ([#NNN]).
 *   Added support for ClickHouse [DataLakeCatalog] databases to
     `IMPORT FOREIGN SCHEMA`, including Iceberg REST catalogs ([#408]).
 *   Added support for the ClickHouse `Int512`, `UInt512`, `Decimal512`, and
