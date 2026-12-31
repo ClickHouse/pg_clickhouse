@@ -30,6 +30,7 @@
 #include "lib/stringinfo.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/nodes.h"
 #include "nodes/primnodes.h"
@@ -1990,6 +1991,102 @@ chfdw_rel_user_mapping(PlannerInfo* root, RelOptInfo* foreignrel) {
     return GetUserMapping(userid, serverid);
 }
 
+/* Put into an expression the values its aggregates have over no rows */
+static Node*
+empty_aggregates_mutator(Node* node, void* state) {
+    if (node == NULL) {
+        return NULL;
+    }
+    if (IsA(node, Aggref)) {
+        Aggref* agg = (Aggref*)node;
+
+        if (agg->aggfnoid == F_COUNT_ || agg->aggfnoid == F_COUNT_ANY ||
+            agg->aggfnoid == F_REGR_COUNT) {
+            return (Node*)makeConst(
+                INT8OID,
+                -1,
+                InvalidOid,
+                sizeof(int64),
+                Int64GetDatum(0),
+                false,
+                FLOAT8PASSBYVAL
+            );
+        }
+        return (Node*)makeNullConst(agg->aggtype, -1, agg->aggcollid);
+    }
+    return expression_tree_mutator(node, empty_aggregates_mutator, state);
+}
+
+/* Can the expression never be NULL over a group of rows? */
+static bool
+never_null(Node* node) {
+    List* args;
+    ListCell* lc;
+
+    switch (nodeTag(node)) {
+    case T_Const:
+        return !((Const*)node)->constisnull;
+    case T_Aggref:
+        return ((Aggref*)node)->aggfnoid == F_COUNT_ ||
+               ((Aggref*)node)->aggfnoid == F_COUNT_ANY ||
+               ((Aggref*)node)->aggfnoid == F_REGR_COUNT;
+    case T_RelabelType:
+        return never_null((Node*)((RelabelType*)node)->arg);
+    case T_CoalesceExpr:
+        foreach (lc, ((CoalesceExpr*)node)->args) {
+            if (never_null(lfirst(lc))) {
+                return true;
+            }
+        }
+        return false;
+    case T_FuncExpr:
+        if (!func_strict(((FuncExpr*)node)->funcid)) {
+            return false;
+        }
+        args = ((FuncExpr*)node)->args;
+        break;
+    case T_OpExpr:
+        set_opfuncid((OpExpr*)node);
+        if (!func_strict(((OpExpr*)node)->opfuncid)) {
+            return false;
+        }
+        args = ((OpExpr*)node)->args;
+        break;
+    default:
+        return false;
+    }
+
+    foreach (lc, args) {
+        if (!never_null(lfirst(lc))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * ClickHouse turns a correlated scalar subquery into a join, so it is NULL for
+ * an outer row without matches, where Postgres aggregates over no rows. Return
+ * the value Postgres gets then, or NULL if it cannot be computed here.
+ */
+static Const*
+subquery_value_without_rows(Query* query) {
+    ListCell* lc;
+
+    foreach (lc, query->targetList) {
+        TargetEntry* tle = lfirst_node(TargetEntry, lc);
+
+        if (!tle->resjunk) {
+            Node* value = eval_const_expressions(
+                NULL, empty_aggregates_mutator((Node*)tle->expr, NULL)
+            );
+
+            return IsA(value, Const) ? (Const*)value : NULL;
+        }
+    }
+    return NULL;
+}
+
 static bool
 is_shippable_subplan(SubPlan* subplan, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
     PlannerInfo* subroot;
@@ -2119,6 +2216,26 @@ is_shippable_subplan(SubPlan* subplan, foreign_glob_cxt* glob_cxt, ExprTruthCtx 
         }
         if (n != 1) {
             return false;
+        }
+    }
+
+    /*
+     * A correlated subquery with another value than NULL over no rows gets
+     * that value from coalesce(). This needs its result to never be NULL
+     * otherwise, and no HAVING to drop its row.
+     */
+    if (subplan->subLinkType == EXPR_SUBLINK && subplan->parParam != NIL) {
+        Const* empty = subquery_value_without_rows(query);
+
+        if (empty == NULL) {
+            return false;
+        }
+        if (!empty->constisnull) {
+            TargetEntry* tle = linitial_node(TargetEntry, query->targetList);
+
+            if (query->havingQual || !never_null((Node*)tle->expr)) {
+                return false;
+            }
         }
     }
 
@@ -4303,11 +4420,24 @@ deparseSubPlan(SubPlan* node, deparse_expr_cxt* context) {
         deparseSubPlanQuery(node, context, SUBPLAN_BODY_QUERY);
         appendStringInfoChar(buf, ')');
         break;
-    case EXPR_SUBLINK:
+    case EXPR_SUBLINK: {
+        PlannerInfo* subroot =
+            list_nth(context->root->glob->subroots, node->plan_id - 1);
+        Const* empty =
+            node->parParam != NIL ? subquery_value_without_rows(subroot->parse) : NULL;
+
+        if (empty && !empty->constisnull) {
+            appendStringInfoString(buf, "coalesce(");
+        }
         appendStringInfoChar(buf, '(');
         deparseSubPlanQuery(node, context, SUBPLAN_BODY_QUERY);
         appendStringInfoChar(buf, ')');
-        break;
+        if (empty && !empty->constisnull) {
+            appendStringInfoString(buf, ", ");
+            deparseExpr((Expr*)empty, context);
+            appendStringInfoChar(buf, ')');
+        }
+    } break;
     case ANY_SUBLINK: {
         /*
          * testexpr is OpExpr('=', lhs, Param), enforced by

@@ -95,7 +95,9 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('window with srf',       NULL, $q$SELECT generate_series(1, 2), count(*) OVER () FROM t1$q$, NULL),
 ('limit all offset',      NULL, $q$SELECT id FROM t1 ORDER BY id LIMIT ALL OFFSET 4$q$, NULL),
 ('negative limit',        NULL, $q$SELECT id FROM t1 ORDER BY id LIMIT -1$q$, NULL),
-('correlated count',      '#533', $q$SELECT id FROM t1 WHERE (SELECT count(*) FROM t2 WHERE t2.t1_id = t1.id) = 0$q$, NULL),
+('correlated count',      NULL, $q$SELECT id FROM t1 WHERE (SELECT count(*) FROM t2 WHERE t2.t1_id = t1.id) = 0$q$, NULL),
+('correlated count plus', NULL, $q$SELECT id FROM t1 WHERE (SELECT count(*) + 1 FROM t2 WHERE t2.t1_id = t1.id) = 1$q$, NULL),
+('correlated coalesce',   NULL, $q$SELECT id FROM t1 WHERE (SELECT coalesce(sum(t2.id), 0) FROM t2 WHERE t2.t1_id = t1.id) = 0$q$, NULL),
 ('sum bigint',            '#534', $q$SELECT sum(b) FROM nums$q$, NULL),
 ('percentile_disc',       '#535', $q$SELECT percentile_disc(0.4) WITHIN GROUP (ORDER BY n) FROM t2$q$, NULL),
 ('window exclude',        NULL, $q$SELECT id, sum(a) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW) FROM t1$q$, NULL),
@@ -231,7 +233,9 @@ SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORD
  window with srf             |       | same
  limit all offset            |       | same
  negative limit              |       | same
- correlated count            | #533  | DIFFERENT
+ correlated count            |       | same
+ correlated count plus       |       | same
+ correlated coalesce         |       | same
  sum bigint                  | #534  | DIFFERENT
  percentile_disc             | #535  | DIFFERENT
  window exclude              |       | same
@@ -287,7 +291,7 @@ SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORD
  nan comparison              | #561  | DIFFERENT
  var_pop                     | #562  | DIFFERENT
  avg                         | #568  | DIFFERENT
-(130 rows)
+(132 rows)
 
 -- A known difference that is the same now, or a difference without an issue
 SELECT name, issue, status FROM differential.statuses

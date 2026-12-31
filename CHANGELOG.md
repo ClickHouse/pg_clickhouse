@@ -196,6 +196,9 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed pushed-down `greatest`, `coalesce`, `CASE`, and `IS DISTINCT FROM`
     failing with a `date`, `timestamp`, `time`, or `uuid` constant, and errors
     from `infinity` values and `date + time` ([#656]).
+*   Fixed pushed-down correlated subqueries with `count`, which returned
+    `NULL` instead of the value over no rows for rows without matches
+    ([#652]).
 
 ### 🚀 Distribution
 
@@ -304,6 +307,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#655 Fix pushdown of LIKE patterns with backslashes"
   [#656]: https://github.com/ClickHouse/pg_clickhouse/pull/656
     "ClickHouse/pg_clickhouse#656 Give date and uuid constants their type where needed"
+  [#652]: https://github.com/ClickHouse/pg_clickhouse/pull/652
+    "ClickHouse/pg_clickhouse#652 Fix pushed-down correlated subqueries with count"
 
 ## [v0.11.1] — 2026-11-09
 
