@@ -97,6 +97,7 @@ typedef struct deparse_expr_cxt {
     CHFdwRelationInfo* fpinfo; /* fdw relation info */
     bool interval_op;
     bool array_as_tuple; /* determines array output format */
+    bool param_value;    /* output is a query parameter value, not SQL */
     bool no_sort_parens; /* determines sort group clause format */
 
     /*
@@ -3650,7 +3651,8 @@ emitArrayElement(
     Datum elt,
     bool isnull,
     Oid element_type,
-    FmgrInfo* typoutput
+    FmgrInfo* typoutput,
+    bool param_value
 ) {
     char* extval;
 
@@ -3661,6 +3663,24 @@ emitArrayElement(
 
     if (element_type == BYTEAOID) {
         deparseByteaLiteral(buf, elt);
+        return;
+    }
+
+    if (element_type == TIMESTAMPOID || element_type == TIMESTAMPTZOID) {
+        char ts[MAXDATELEN + 1];
+
+        chfdw_encode_timestamp(DatumGetTimestamp(elt), ts);
+
+        /* Like a scalar: a bare literal would parse in the column timezone */
+        bool cast = element_type == TIMESTAMPTZOID && !param_value;
+
+        if (cast) {
+            appendStringInfoString(buf, "cast(");
+        }
+        deparseStringLiteral(buf, ts);
+        if (cast) {
+            appendStringInfo(buf, " as %s)", deparse_type_name(element_type, -1));
+        }
         return;
     }
 
@@ -3711,7 +3731,8 @@ emitArrayLevel(
     bool typbyval,
     char typalign,
     FmgrInfo* typoutput,
-    int* nleaf
+    int* nleaf,
+    bool param_value
 ) {
     appendStringInfoChar(buf, '[');
     for (int i = 0; i < dims[level]; i++) {
@@ -3731,7 +3752,8 @@ emitArrayLevel(
                 typbyval,
                 typalign,
                 typoutput,
-                nleaf
+                nleaf,
+                param_value
             );
         } else {
             Datum elt;
@@ -3743,7 +3765,7 @@ emitArrayLevel(
 #else
             elt = array_iter_next(iter, &isnull, n);
 #endif
-            emitArrayElement(buf, elt, isnull, element_type, typoutput);
+            emitArrayElement(buf, elt, isnull, element_type, typoutput, param_value);
         }
     }
     appendStringInfoChar(buf, ']');
@@ -3806,7 +3828,8 @@ deparseArray(Datum arr, deparse_expr_cxt* context) {
             typbyval,
             typalign,
             &typoutput,
-            &nleaf
+            &nleaf,
+            context->param_value
         );
     } else {
         int nitems = ArrayGetNItems(ndims, dims);
@@ -3827,7 +3850,9 @@ deparseArray(Datum arr, deparse_expr_cxt* context) {
 #else
             elt = array_iter_next(&iter, &isnull, i);
 #endif
-            emitArrayElement(buf, elt, isnull, element_type, &typoutput);
+            emitArrayElement(
+                buf, elt, isnull, element_type, &typoutput, context->param_value
+            );
         }
         appendStringInfoChar(buf, close);
     }
@@ -3843,6 +3868,7 @@ chfdw_array_to_ch_literal(Datum arr) {
 
     memset(&context, 0, sizeof(context));
     context.array_as_tuple = false;
+    context.param_value    = true;
     context.buf            = makeStringInfo();
     deparseArray(arr, &context);
     return context.buf->data;

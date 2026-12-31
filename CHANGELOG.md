@@ -181,6 +181,8 @@ All notable changes to this project will be documented in this file. It uses the
     error ([#637]).
 *   Fixed `EXPLAIN` without `ANALYZE` failing with `user mapping not found` when
     the server has no user mapping ([#638]).
+*   Fixed pushdown of `timestamp` and `timestamptz` arrays, such as
+    `ts IN (...)`, which failed with a ClickHouse error ([#650]).
 
 ### 🚀 Distribution
 
@@ -277,6 +279,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#643 Use if(count() = 0, NULL, sum(x)) for ungrouped aggregates"
   [#638]: https://github.com/ClickHouse/pg_clickhouse/pull/638
     "ClickHouse/pg_clickhouse#638 Don't require a user mapping for EXPLAIN"
+  [#650]: https://github.com/ClickHouse/pg_clickhouse/pull/650
+    "ClickHouse/pg_clickhouse#650 Fix pushdown of timestamp arrays"
 
 ## [v0.11.1] — 2026-11-09
 
