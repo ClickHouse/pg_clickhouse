@@ -3744,6 +3744,16 @@ add_foreign_window_paths(
     fpinfo->server = ifpinfo->server;
     merge_fdw_options(fpinfo, ifpinfo, NULL);
 
+    /*
+     * The scan shows placeholders instead of the window functions, so a node
+     * above that computes its columns again cannot find them there. DISTINCT
+     * and set-returning functions add such nodes.
+     */
+    if ((root->parse->distinctClause && !root->parse->hasDistinctOn) ||
+        root->parse->hasTargetSRFs) {
+        return;
+    }
+
     /* Assess if it is safe to push down the window functions */
     if (!foreign_window_ok(root, window_rel)) {
         return;

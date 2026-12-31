@@ -91,7 +91,8 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('right join of a join',  NULL, $q$SELECT t1.id, t3.id FROM t1 JOIN t2 ON t2.t1_id = t1.id RIGHT JOIN t3 ON t3.t2_id = t2.id$q$, NULL),
 ('full join of a join',   NULL, $q$SELECT t1.id, t3.id FROM t1 FULL JOIN (t2 JOIN t3 ON t3.t2_id = t2.id) ON t2.t1_id = t1.id$q$, NULL),
 ('join of a filtered join', NULL, $q$SELECT t1.id, t3.id FROM t1 LEFT JOIN (t2 JOIN t3 ON t3.t2_id = t2.id AND t3.w <> 'q') ON t2.t1_id = t1.id WHERE t1.a > 10$q$, NULL),
-('distinct window',       '#528', $q$SELECT DISTINCT a, count(*) OVER (PARTITION BY a) FROM t1$q$, NULL),
+('distinct window',       NULL, $q$SELECT DISTINCT a, count(*) OVER (PARTITION BY a) FROM t1$q$, NULL),
+('window with srf',       NULL, $q$SELECT generate_series(1, 2), count(*) OVER () FROM t1$q$, NULL),
 ('limit all offset',      NULL, $q$SELECT id FROM t1 ORDER BY id LIMIT ALL OFFSET 4$q$, NULL),
 ('negative limit',        NULL, $q$SELECT id FROM t1 ORDER BY id LIMIT -1$q$, NULL),
 ('correlated count',      '#533', $q$SELECT id FROM t1 WHERE (SELECT count(*) FROM t2 WHERE t2.t1_id = t1.id) = 0$q$, NULL),
@@ -209,7 +210,8 @@ SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORD
  right join of a join    |       | same
  full join of a join     |       | same
  join of a filtered join |       | same
- distinct window         | #528  | ERROR
+ distinct window         |       | same
+ window with srf         |       | same
  limit all offset        |       | same
  negative limit          |       | same
  correlated count        | #533  | DIFFERENT
@@ -251,7 +253,7 @@ SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORD
  nan comparison          | #561  | DIFFERENT
  var_pop                 | #562  | DIFFERENT
  avg                     | #568  | DIFFERENT
-(112 rows)
+(113 rows)
 
 -- A known difference that is the same now, or a difference without an issue
 SELECT name, issue, status FROM differential.statuses
