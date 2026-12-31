@@ -183,6 +183,8 @@ All notable changes to this project will be documented in this file. It uses the
     the server has no user mapping ([#638]).
 *   Fixed pushdown of `timestamp` and `timestamptz` arrays, such as
     `ts IN (...)`, which failed with a ClickHouse error ([#650]).
+*   Fixed `LEFT`, `RIGHT`, and `FULL` joins over another join, which failed
+    with a ClickHouse syntax error ([#651]).
 
 ### 🚀 Distribution
 
@@ -281,6 +283,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#638 Don't require a user mapping for EXPLAIN"
   [#650]: https://github.com/ClickHouse/pg_clickhouse/pull/650
     "ClickHouse/pg_clickhouse#650 Fix pushdown of timestamp arrays"
+  [#651]: https://github.com/ClickHouse/pg_clickhouse/pull/651
+    "ClickHouse/pg_clickhouse#651 Send a join on the inner side as a subquery"
 
 ## [v0.11.1] — 2026-11-09
 

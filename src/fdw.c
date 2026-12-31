@@ -2636,6 +2636,18 @@ foreign_join_ok(
         bms_union(fpinfo_o->lower_subquery_rels, fpinfo_i->lower_subquery_rels);
 
     /*
+     * ClickHouse cannot parse a join on the right of another join, with or
+     * without parentheses, so deparse an inner side that is itself a join as a
+     * subquery. Its conditions then stay inside the subquery. ANTI joins over
+     * a join are refused below.
+     */
+    if (IS_JOIN_REL(innerrel) && jointype != JOIN_ANTI) {
+        fpinfo->make_innerrel_subquery = true;
+        fpinfo->lower_subquery_rels =
+            bms_add_members(fpinfo->lower_subquery_rels, innerrel->relids);
+    }
+
+    /*
      * Pull the other remote conditions from the joining relations into join
      * clauses or other remote clauses (remote_conds) of this relation
      * wherever possible. This avoids building subqueries at every join step.
@@ -2656,8 +2668,10 @@ foreign_join_ok(
      */
     switch (jointype) {
     case JOIN_INNER:
-        fpinfo->remote_conds =
-            list_concat(fpinfo->remote_conds, fpinfo_i->remote_conds);
+        if (!fpinfo->make_innerrel_subquery) {
+            fpinfo->remote_conds =
+                list_concat(fpinfo->remote_conds, fpinfo_i->remote_conds);
+        }
         fpinfo->remote_conds =
             list_concat(fpinfo->remote_conds, fpinfo_o->remote_conds);
 
@@ -2673,29 +2687,23 @@ foreign_join_ok(
         break;
 
     case JOIN_LEFT:
-        fpinfo->joinclauses = list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
+        if (!fpinfo->make_innerrel_subquery) {
+            fpinfo->joinclauses =
+                list_concat(fpinfo->joinclauses, fpinfo_i->remote_conds);
+        }
         fpinfo->remote_conds =
             list_concat(fpinfo->remote_conds, fpinfo_o->remote_conds);
         break;
 
     case JOIN_RIGHT:
         fpinfo->joinclauses = list_concat(fpinfo->joinclauses, fpinfo_o->remote_conds);
-        fpinfo->remote_conds =
-            list_concat(fpinfo->remote_conds, fpinfo_i->remote_conds);
+        if (!fpinfo->make_innerrel_subquery) {
+            fpinfo->remote_conds =
+                list_concat(fpinfo->remote_conds, fpinfo_i->remote_conds);
+        }
         break;
 
     case JOIN_SEMI:
-
-        /*
-         * ClickHouse cannot parse a join on the right of another join
-         * without parentheses, so deparse an inner side that is itself a
-         * join as a subquery. Its conditions then stay inside the subquery.
-         */
-        if (IS_JOIN_REL(innerrel)) {
-            fpinfo->make_innerrel_subquery = true;
-            fpinfo->lower_subquery_rels =
-                bms_add_members(fpinfo->lower_subquery_rels, innerrel->relids);
-        }
 
         /*
          * Apply match conditions in ON. ClickHouse LEFT SEMI JOIN picks one
