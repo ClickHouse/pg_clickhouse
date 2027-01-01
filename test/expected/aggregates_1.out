@@ -1351,12 +1351,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- bit_and pushdown (binary)
-                                                    QUERY PLAN                                                    
-------------------------------------------------------------------------------------------------------------------
+                                                       QUERY PLAN                                                       
+------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (bit_and((duration)::integer))
    Relations: Aggregate on (hits)
-   Remote SQL: SELECT groupBitAnd(cast(duration, 'Nullable(Int32)')) FROM agg_test.hits WHERE ((id = 3498231651))
+   Remote SQL: SELECT groupBitAndOrNull(cast(duration, 'Nullable(Int32)')) FROM agg_test.hits WHERE ((id = 3498231651))
 (4 rows)
 
  bit_and 
@@ -1365,12 +1365,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- bit_or pushdown (binary)
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (bit_or((duration)::integer))
    Relations: Aggregate on (hits)
-   Remote SQL: SELECT groupBitOr(cast(duration, 'Nullable(Int32)')) FROM agg_test.hits WHERE ((id = 3498231651))
+   Remote SQL: SELECT groupBitOrOrNull(cast(duration, 'Nullable(Int32)')) FROM agg_test.hits WHERE ((id = 3498231651))
 (4 rows)
 
  bit_or 
@@ -1379,12 +1379,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- bit_xor pushdown (binary)
-                                                    QUERY PLAN                                                    
-------------------------------------------------------------------------------------------------------------------
+                                                       QUERY PLAN                                                       
+------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (bit_xor((duration)::integer))
    Relations: Aggregate on (hits)
-   Remote SQL: SELECT groupBitXor(cast(duration, 'Nullable(Int32)')) FROM agg_test.hits WHERE ((id = 3498231651))
+   Remote SQL: SELECT groupBitXorOrNull(cast(duration, 'Nullable(Int32)')) FROM agg_test.hits WHERE ((id = 3498231651))
 (4 rows)
 
  bit_xor 
@@ -1393,12 +1393,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- regr_slope pushdown
-                              QUERY PLAN                               
------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (regr_slope((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT regr_slopeOrNull(b, a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, regr_slopeOrNull(b, a)) FROM agg_test.agg_numbers
 (4 rows)
 
      regr_slope     
@@ -1406,12 +1406,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  0.5127507004412711
 (1 row)
 
-                              QUERY PLAN                               
------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (regr_slope((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT regr_slopeOrNull(b, a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, regr_slopeOrNull(b, a)) FROM agg_test.agg_numbers
 (4 rows)
 
      regr_slope     
@@ -1474,12 +1474,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- regr_intercept pushdown
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (regr_intercept((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT regr_interceptOrNull(b, a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, regr_interceptOrNull(b, a)) FROM agg_test.agg_numbers
 (4 rows)
 
   regr_intercept   
@@ -1487,12 +1487,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  82.56199260123087
 (1 row)
 
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (regr_intercept((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT regr_interceptOrNull(b, a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, regr_interceptOrNull(b, a)) FROM agg_test.agg_numbers
 (4 rows)
 
   regr_intercept   
@@ -1501,12 +1501,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- regr_r2 pushdown
-                             QUERY PLAN                             
---------------------------------------------------------------------
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (regr_r2((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT regr_r2OrNull(b, a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, regr_r2OrNull(b, a)) FROM agg_test.agg_numbers
 (4 rows)
 
        regr_r2       
@@ -1514,12 +1514,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  0.01949779820318026
 (1 row)
 
-                             QUERY PLAN                             
---------------------------------------------------------------------
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (regr_r2((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT regr_r2OrNull(b, a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, regr_r2OrNull(b, a)) FROM agg_test.agg_numbers
 (4 rows)
 
        regr_r2       
@@ -1636,12 +1636,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- corr(int, float) corr(float, int)
-                                                      QUERY PLAN                                                      
-----------------------------------------------------------------------------------------------------------------------
+                                                                                                QUERY PLAN                                                                                                 
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (corr((a)::double precision, (b)::double precision)), (corr((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT corrOrNull(a, b), corrOrNull(b, a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((a) IS NOT NULL AND (b) IS NOT NULL) < 2, NULL, corrOrNull(a, b)), if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, corrOrNull(b, a)) FROM agg_test.agg_numbers
 (4 rows)
 
         corr        |        corr        
@@ -1649,12 +1649,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  0.1396345165178734 | 0.1396345165178734
 (1 row)
 
-                                                      QUERY PLAN                                                      
-----------------------------------------------------------------------------------------------------------------------
+                                                                                                QUERY PLAN                                                                                                 
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (corr((a)::double precision, (b)::double precision)), (corr((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT corrOrNull(a, b), corrOrNull(b, a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((a) IS NOT NULL AND (b) IS NOT NULL) < 2, NULL, corrOrNull(a, b)), if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, corrOrNull(b, a)) FROM agg_test.agg_numbers
 (4 rows)
 
         corr        |        corr        
@@ -1663,12 +1663,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- covar_pop(int, float) covar_pop(float, int) covar_samp(int, float) covar_samp(float, int)
-                                                           QUERY PLAN                                                            
----------------------------------------------------------------------------------------------------------------------------------
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (covar_pop((b)::double precision, (a)::double precision)), (covar_samp((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT covar_popOrNull(b, a), covar_sampOrNull(b, a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT covar_popOrNull(b, a), if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, covar_sampOrNull(b, a)) FROM agg_test.agg_numbers
 (4 rows)
 
      covar_pop     |    covar_samp     
@@ -1676,12 +1676,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  653.6289553875104 | 871.5052738500139
 (1 row)
 
-                                                           QUERY PLAN                                                            
----------------------------------------------------------------------------------------------------------------------------------
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (covar_pop((b)::double precision, (a)::double precision)), (covar_samp((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT covar_popOrNull(b, a), covar_sampOrNull(b, a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT covar_popOrNull(b, a), if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, covar_sampOrNull(b, a)) FROM agg_test.agg_numbers
 (4 rows)
 
      covar_pop     |    covar_samp     
@@ -1690,12 +1690,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- stddev(int2), stddev_samp(int2), stddev_pop(int2)
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                                                                           QUERY PLAN                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev(a)), (stddev_samp(a)), (stddev_pop(a))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(a), stddev_sampOrNull(a), stddev_popOrNull(a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((a) IS NOT NULL) < 2, NULL, stddev_sampOrNull(a)), if(countIf((a) IS NOT NULL) < 2, NULL, stddev_sampOrNull(a)), stddev_popOrNull(a) FROM agg_test.agg_numbers
 (4 rows)
 
       stddev      |   stddev_samp    |    stddev_pop    
@@ -1703,12 +1703,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  41.2270137975899 | 41.2270137975899 | 35.7036412708844
 (1 row)
 
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                                                                           QUERY PLAN                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev(a)), (stddev_samp(a)), (stddev_pop(a))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(a), stddev_sampOrNull(a), stddev_popOrNull(a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((a) IS NOT NULL) < 2, NULL, stddev_sampOrNull(a)), if(countIf((a) IS NOT NULL) < 2, NULL, stddev_sampOrNull(a)), stddev_popOrNull(a) FROM agg_test.agg_numbers
 (4 rows)
 
       stddev      |   stddev_samp    |    stddev_pop    
@@ -1717,12 +1717,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- stddev(int4), stddev_samp(int4), stddev_pop(int4)
-                                                                                     QUERY PLAN                                                                                      
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                         QUERY PLAN                                                                                                                                                          
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev((a)::integer)), (stddev_samp((a)::integer)), (stddev_pop((a)::integer))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(cast(a, 'Nullable(Int32)')), stddev_sampOrNull(cast(a, 'Nullable(Int32)')), stddev_popOrNull(cast(a, 'Nullable(Int32)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((cast(a, 'Nullable(Int32)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(a, 'Nullable(Int32)'))), if(countIf((cast(a, 'Nullable(Int32)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(a, 'Nullable(Int32)'))), stddev_popOrNull(cast(a, 'Nullable(Int32)')) FROM agg_test.agg_numbers
 (4 rows)
 
       stddev      |   stddev_samp    |    stddev_pop    
@@ -1730,12 +1730,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  41.2270137975899 | 41.2270137975899 | 35.7036412708844
 (1 row)
 
-                                                                                     QUERY PLAN                                                                                      
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                         QUERY PLAN                                                                                                                                                          
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev((a)::integer)), (stddev_samp((a)::integer)), (stddev_pop((a)::integer))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(cast(a, 'Nullable(Int32)')), stddev_sampOrNull(cast(a, 'Nullable(Int32)')), stddev_popOrNull(cast(a, 'Nullable(Int32)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((cast(a, 'Nullable(Int32)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(a, 'Nullable(Int32)'))), if(countIf((cast(a, 'Nullable(Int32)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(a, 'Nullable(Int32)'))), stddev_popOrNull(cast(a, 'Nullable(Int32)')) FROM agg_test.agg_numbers
 (4 rows)
 
       stddev      |   stddev_samp    |    stddev_pop    
@@ -1744,12 +1744,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- stddev(int8), stddev_samp(int8), stddev_pop(int8)
-                                                                                     QUERY PLAN                                                                                      
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                         QUERY PLAN                                                                                                                                                          
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev((a)::bigint)), (stddev_samp((a)::bigint)), (stddev_pop((a)::bigint))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(cast(a, 'Nullable(Int64)')), stddev_sampOrNull(cast(a, 'Nullable(Int64)')), stddev_popOrNull(cast(a, 'Nullable(Int64)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((cast(a, 'Nullable(Int64)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(a, 'Nullable(Int64)'))), if(countIf((cast(a, 'Nullable(Int64)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(a, 'Nullable(Int64)'))), stddev_popOrNull(cast(a, 'Nullable(Int64)')) FROM agg_test.agg_numbers
 (4 rows)
 
       stddev      |   stddev_samp    |    stddev_pop    
@@ -1757,12 +1757,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  41.2270137975899 | 41.2270137975899 | 35.7036412708844
 (1 row)
 
-                                                                                     QUERY PLAN                                                                                      
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                         QUERY PLAN                                                                                                                                                          
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev((a)::bigint)), (stddev_samp((a)::bigint)), (stddev_pop((a)::bigint))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(cast(a, 'Nullable(Int64)')), stddev_sampOrNull(cast(a, 'Nullable(Int64)')), stddev_popOrNull(cast(a, 'Nullable(Int64)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((cast(a, 'Nullable(Int64)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(a, 'Nullable(Int64)'))), if(countIf((cast(a, 'Nullable(Int64)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(a, 'Nullable(Int64)'))), stddev_popOrNull(cast(a, 'Nullable(Int64)')) FROM agg_test.agg_numbers
 (4 rows)
 
       stddev      |   stddev_samp    |    stddev_pop    
@@ -1771,12 +1771,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- stddev(float), stddev_samp(float), stddev_pop(float)
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                                                                           QUERY PLAN                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev(b)), (stddev_samp(b)), (stddev_pop(b))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(b), stddev_sampOrNull(b), stddev_popOrNull(b) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((b) IS NOT NULL) < 2, NULL, stddev_sampOrNull(b)), if(countIf((b) IS NOT NULL) < 2, NULL, stddev_sampOrNull(b)), stddev_popOrNull(b) FROM agg_test.agg_numbers
 (4 rows)
 
        stddev       |    stddev_samp     |     stddev_pop     
@@ -1784,12 +1784,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  151.38937377929688 | 151.38937377929688 | 131.10704040527344
 (1 row)
 
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                                                                           QUERY PLAN                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev(b)), (stddev_samp(b)), (stddev_pop(b))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(b), stddev_sampOrNull(b), stddev_popOrNull(b) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((b) IS NOT NULL) < 2, NULL, stddev_sampOrNull(b)), if(countIf((b) IS NOT NULL) < 2, NULL, stddev_sampOrNull(b)), stddev_popOrNull(b) FROM agg_test.agg_numbers
 (4 rows)
 
        stddev       |    stddev_samp     |     stddev_pop     
@@ -1798,12 +1798,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- stddev(float8), stddev_samp(float8), stddev_pop(float8)
-                                                                                        QUERY PLAN                                                                                         
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                              QUERY PLAN                                                                                                                                                               
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev((b)::double precision)), (stddev_samp((b)::double precision)), (stddev_pop((b)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(cast(b, 'Nullable(Float64)')), stddev_sampOrNull(cast(b, 'Nullable(Float64)')), stddev_popOrNull(cast(b, 'Nullable(Float64)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((cast(b, 'Nullable(Float64)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(b, 'Nullable(Float64)'))), if(countIf((cast(b, 'Nullable(Float64)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(b, 'Nullable(Float64)'))), stddev_popOrNull(cast(b, 'Nullable(Float64)')) FROM agg_test.agg_numbers
 (4 rows)
 
        stddev       |    stddev_samp     |     stddev_pop     
@@ -1811,12 +1811,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  151.38936080399804 | 151.38936080399804 | 131.10703231895047
 (1 row)
 
-                                                                                        QUERY PLAN                                                                                         
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                              QUERY PLAN                                                                                                                                                               
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev((b)::double precision)), (stddev_samp((b)::double precision)), (stddev_pop((b)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(cast(b, 'Nullable(Float64)')), stddev_sampOrNull(cast(b, 'Nullable(Float64)')), stddev_popOrNull(cast(b, 'Nullable(Float64)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((cast(b, 'Nullable(Float64)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(b, 'Nullable(Float64)'))), if(countIf((cast(b, 'Nullable(Float64)')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(b, 'Nullable(Float64)'))), stddev_popOrNull(cast(b, 'Nullable(Float64)')) FROM agg_test.agg_numbers
 (4 rows)
 
        stddev       |    stddev_samp     |     stddev_pop     
@@ -1825,12 +1825,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- stddev(numeric), stddev_samp(numeric), stddev_pop(numeric)
-                                                                                                                     QUERY PLAN                                                                                                                     
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                              QUERY PLAN                                                                                                                                                                                                              
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev((b)::numeric)), (stddev_samp((b)::numeric)), (stddev_pop((b)::numeric))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')), stddev_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')), stddev_popOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))'))), if(countIf((cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))'))), stddev_popOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) FROM agg_test.agg_numbers
 (4 rows)
 
       stddev      |   stddev_samp    |   stddev_pop    
@@ -1838,12 +1838,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  151.389360803998 | 151.389360803998 | 131.10703231895
 (1 row)
 
-                                                                                                                     QUERY PLAN                                                                                                                     
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                              QUERY PLAN                                                                                                                                                                                                              
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (stddev((b)::numeric)), (stddev_samp((b)::numeric)), (stddev_pop((b)::numeric))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT stddev_samp(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')), stddev_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')), stddev_popOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT if(countIf((cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))'))), if(countIf((cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) IS NOT NULL) < 2, NULL, stddev_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))'))), stddev_popOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) FROM agg_test.agg_numbers
 (4 rows)
 
       stddev      |   stddev_samp    |   stddev_pop    
@@ -1852,12 +1852,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- var_pop(int2), var_samp(int2), variance(int2)
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                                                                      QUERY PLAN                                                                                       
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop(a)), (var_samp(a)), (variance(a))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(a), var_sampOrNull(a), var_samp(a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(a), if(countIf((a) IS NOT NULL) < 2, NULL, var_sampOrNull(a)), if(countIf((a) IS NOT NULL) < 2, NULL, var_sampOrNull(a)) FROM agg_test.agg_numbers
 (4 rows)
 
  var_pop |     var_samp     |     variance     
@@ -1865,12 +1865,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  1274.75 | 1699.66666666667 | 1699.66666666667
 (1 row)
 
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                                                                      QUERY PLAN                                                                                       
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop(a)), (var_samp(a)), (variance(a))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(a), var_sampOrNull(a), var_samp(a) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(a), if(countIf((a) IS NOT NULL) < 2, NULL, var_sampOrNull(a)), if(countIf((a) IS NOT NULL) < 2, NULL, var_sampOrNull(a)) FROM agg_test.agg_numbers
 (4 rows)
 
  var_pop |     var_samp     |     variance     
@@ -1879,12 +1879,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- var_pop(int4), var_samp(int4), variance(int4)
-                                                                                 QUERY PLAN                                                                                 
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                     QUERY PLAN                                                                                                                                                     
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop((a)::integer)), (var_samp((a)::integer)), (variance((a)::integer))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(cast(a, 'Nullable(Int32)')), var_sampOrNull(cast(a, 'Nullable(Int32)')), var_samp(cast(a, 'Nullable(Int32)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(cast(a, 'Nullable(Int32)')), if(countIf((cast(a, 'Nullable(Int32)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(a, 'Nullable(Int32)'))), if(countIf((cast(a, 'Nullable(Int32)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(a, 'Nullable(Int32)'))) FROM agg_test.agg_numbers
 (4 rows)
 
  var_pop |     var_samp     |     variance     
@@ -1892,12 +1892,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  1274.75 | 1699.66666666667 | 1699.66666666667
 (1 row)
 
-                                                                                 QUERY PLAN                                                                                 
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                     QUERY PLAN                                                                                                                                                     
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop((a)::integer)), (var_samp((a)::integer)), (variance((a)::integer))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(cast(a, 'Nullable(Int32)')), var_sampOrNull(cast(a, 'Nullable(Int32)')), var_samp(cast(a, 'Nullable(Int32)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(cast(a, 'Nullable(Int32)')), if(countIf((cast(a, 'Nullable(Int32)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(a, 'Nullable(Int32)'))), if(countIf((cast(a, 'Nullable(Int32)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(a, 'Nullable(Int32)'))) FROM agg_test.agg_numbers
 (4 rows)
 
  var_pop |     var_samp     |     variance     
@@ -1906,12 +1906,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- var_pop(int8), var_samp(int8), variance(int8)
-                                                                                 QUERY PLAN                                                                                 
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                     QUERY PLAN                                                                                                                                                     
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop((a)::bigint)), (var_samp((a)::bigint)), (variance((a)::bigint))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(cast(a, 'Nullable(Int64)')), var_sampOrNull(cast(a, 'Nullable(Int64)')), var_samp(cast(a, 'Nullable(Int64)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(cast(a, 'Nullable(Int64)')), if(countIf((cast(a, 'Nullable(Int64)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(a, 'Nullable(Int64)'))), if(countIf((cast(a, 'Nullable(Int64)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(a, 'Nullable(Int64)'))) FROM agg_test.agg_numbers
 (4 rows)
 
  var_pop |     var_samp     |     variance     
@@ -1919,12 +1919,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  1274.75 | 1699.66666666667 | 1699.66666666667
 (1 row)
 
-                                                                                 QUERY PLAN                                                                                 
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                     QUERY PLAN                                                                                                                                                     
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop((a)::bigint)), (var_samp((a)::bigint)), (variance((a)::bigint))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(cast(a, 'Nullable(Int64)')), var_sampOrNull(cast(a, 'Nullable(Int64)')), var_samp(cast(a, 'Nullable(Int64)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(cast(a, 'Nullable(Int64)')), if(countIf((cast(a, 'Nullable(Int64)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(a, 'Nullable(Int64)'))), if(countIf((cast(a, 'Nullable(Int64)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(a, 'Nullable(Int64)'))) FROM agg_test.agg_numbers
 (4 rows)
 
  var_pop |     var_samp     |     variance     
@@ -1933,12 +1933,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- var_pop(float), var_samp(float), variance(float)
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                                                                      QUERY PLAN                                                                                       
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop(b)), (var_samp(b)), (variance(b))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(b), var_sampOrNull(b), var_samp(b) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(b), if(countIf((b) IS NOT NULL) < 2, NULL, var_sampOrNull(b)), if(countIf((b) IS NOT NULL) < 2, NULL, var_sampOrNull(b)) FROM agg_test.agg_numbers
 (4 rows)
 
      var_pop     |   var_samp    |   variance    
@@ -1946,12 +1946,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  17189.056640625 | 22918.7421875 | 22918.7421875
 (1 row)
 
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                                                                      QUERY PLAN                                                                                       
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop(b)), (var_samp(b)), (variance(b))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(b), var_sampOrNull(b), var_samp(b) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(b), if(countIf((b) IS NOT NULL) < 2, NULL, var_sampOrNull(b)), if(countIf((b) IS NOT NULL) < 2, NULL, var_sampOrNull(b)) FROM agg_test.agg_numbers
 (4 rows)
 
      var_pop     |   var_samp    |   variance    
@@ -1960,12 +1960,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- var_pop(float8), var_samp(float8), variance(float8)
-                                                                                    QUERY PLAN                                                                                    
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                          QUERY PLAN                                                                                                                                                          
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop((b)::double precision)), (var_samp((b)::double precision)), (variance((b)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(cast(b, 'Nullable(Float64)')), var_sampOrNull(cast(b, 'Nullable(Float64)')), var_samp(cast(b, 'Nullable(Float64)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(cast(b, 'Nullable(Float64)')), if(countIf((cast(b, 'Nullable(Float64)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(b, 'Nullable(Float64)'))), if(countIf((cast(b, 'Nullable(Float64)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(b, 'Nullable(Float64)'))) FROM agg_test.agg_numbers
 (4 rows)
 
       var_pop       |      var_samp      |      variance      
@@ -1973,12 +1973,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  17189.053923482326 | 22918.738564643103 | 22918.738564643103
 (1 row)
 
-                                                                                    QUERY PLAN                                                                                    
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                          QUERY PLAN                                                                                                                                                          
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop((b)::double precision)), (var_samp((b)::double precision)), (variance((b)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(cast(b, 'Nullable(Float64)')), var_sampOrNull(cast(b, 'Nullable(Float64)')), var_samp(cast(b, 'Nullable(Float64)')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(cast(b, 'Nullable(Float64)')), if(countIf((cast(b, 'Nullable(Float64)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(b, 'Nullable(Float64)'))), if(countIf((cast(b, 'Nullable(Float64)')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(b, 'Nullable(Float64)'))) FROM agg_test.agg_numbers
 (4 rows)
 
       var_pop       |      var_samp      |      variance      
@@ -1987,12 +1987,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- var_pop(numeric), var_samp(numeric), variance(numeric)
-                                                                                                                QUERY PLAN                                                                                                                 
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                         QUERY PLAN                                                                                                                                                                                                          
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop((b)::numeric)), (var_samp((b)::numeric)), (variance((b)::numeric))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')), var_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')), var_samp(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')), if(countIf((cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))'))), if(countIf((cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))'))) FROM agg_test.agg_numbers
 (4 rows)
 
      var_pop      |     var_samp     |     variance     
@@ -2000,12 +2000,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  17189.0539234823 | 22918.7385646431 | 22918.7385646431
 (1 row)
 
-                                                                                                                QUERY PLAN                                                                                                                 
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                         QUERY PLAN                                                                                                                                                                                                          
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (var_pop((b)::numeric)), (var_samp((b)::numeric)), (variance((b)::numeric))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT var_popOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')), var_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')), var_samp(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) FROM agg_test.agg_numbers
+   Remote SQL: SELECT var_popOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))')), if(countIf((cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))'))), if(countIf((cast(toFloat64(b), 'Nullable(Decimal(76, 38))')) IS NOT NULL) < 2, NULL, var_sampOrNull(cast(toFloat64(b), 'Nullable(Decimal(76, 38))'))) FROM agg_test.agg_numbers
 (4 rows)
 
      var_pop      |     var_samp     |     variance     
@@ -2014,12 +2014,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- empty input (binary)
-                                                                                                                              QUERY PLAN                                                                                                                              
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                  QUERY PLAN                                                                                                                                                  
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (sum(b)), (avg(b)), (min(a)), (max(a)), (bool_and((a > 0))), (stddev_samp(b)), (count(*)), (array_agg(a))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT if(count() = 0, NULL, sum(b)), if(count() = 0, NULL, avg(b)), if(count() = 0, NULL, min(a)), if(count() = 0, NULL, max(a)), groupBitAndOrNull((a > 0)), stddev_sampOrNull(b), count(*), groupArray(a) FROM agg_test.agg_numbers WHERE ((a < 0))
+   Remote SQL: SELECT if(count() = 0, NULL, sum(b)), if(count() = 0, NULL, avg(b)), if(count() = 0, NULL, min(a)), if(count() = 0, NULL, max(a)), groupBitAndOrNull((a > 0)), if(countIf((b) IS NOT NULL) < 2, NULL, stddev_sampOrNull(b)), count(*), groupArray(a) FROM agg_test.agg_numbers WHERE ((a < 0))
 (4 rows)
 
  sum | avg | min | max | bool_and | stddev_samp | count | array_agg 
@@ -2041,12 +2041,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  t   |     |     |     0 | 99.097
 (2 rows)
 
-                                                            QUERY PLAN                                                            
-----------------------------------------------------------------------------------------------------------------------------------
+                                                                             QUERY PLAN                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (regr_slope((b)::double precision, (a)::double precision)), (regr_count((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT regr_slopeOrNull(b, a), regr_count(b, a) FROM agg_test.agg_numbers WHERE ((a < 0))
+   Remote SQL: SELECT if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, regr_slopeOrNull(b, a)), regr_count(b, a) FROM agg_test.agg_numbers WHERE ((a < 0))
 (4 rows)
 
  regr_slope | regr_count 
@@ -2055,12 +2055,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
 (1 row)
 
 -- empty input (http)
-                                                                                                                              QUERY PLAN                                                                                                                              
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                  QUERY PLAN                                                                                                                                                  
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (sum(b)), (avg(b)), (min(a)), (max(a)), (bool_and((a > 0))), (stddev_samp(b)), (count(*)), (array_agg(a))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT if(count() = 0, NULL, sum(b)), if(count() = 0, NULL, avg(b)), if(count() = 0, NULL, min(a)), if(count() = 0, NULL, max(a)), groupBitAndOrNull((a > 0)), stddev_sampOrNull(b), count(*), groupArray(a) FROM agg_test.agg_numbers WHERE ((a < 0))
+   Remote SQL: SELECT if(count() = 0, NULL, sum(b)), if(count() = 0, NULL, avg(b)), if(count() = 0, NULL, min(a)), if(count() = 0, NULL, max(a)), groupBitAndOrNull((a > 0)), if(countIf((b) IS NOT NULL) < 2, NULL, stddev_sampOrNull(b)), count(*), groupArray(a) FROM agg_test.agg_numbers WHERE ((a < 0))
 (4 rows)
 
  sum | avg | min | max | bool_and | stddev_samp | count | array_agg 
@@ -2082,12 +2082,12 @@ FDW options: (database 'agg_test', table_name 'hits', engine 'MergeTree')
  t   |     |     |     0 | 99.097
 (2 rows)
 
-                                                            QUERY PLAN                                                            
-----------------------------------------------------------------------------------------------------------------------------------
+                                                                             QUERY PLAN                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (regr_slope((b)::double precision, (a)::double precision)), (regr_count((b)::double precision, (a)::double precision))
    Relations: Aggregate on (agg_numbers)
-   Remote SQL: SELECT regr_slopeOrNull(b, a), regr_count(b, a) FROM agg_test.agg_numbers WHERE ((a < 0))
+   Remote SQL: SELECT if(countIf((b) IS NOT NULL AND (a) IS NOT NULL) < 2, NULL, regr_slopeOrNull(b, a)), regr_count(b, a) FROM agg_test.agg_numbers WHERE ((a < 0))
 (4 rows)
 
  regr_slope | regr_count 

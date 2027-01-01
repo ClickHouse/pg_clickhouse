@@ -188,6 +188,9 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed queries with window functions and `DISTINCT` or a set-returning
     function, which failed with "WindowFunc found in non-WindowAgg plan
     node" ([#653]).
+*   Fixed pushed-down aggregates returning `NaN`, `0`, or `-1` instead of
+    `NULL` over no rows, and sample aggregates such as `stddev_samp` returning
+    `NaN` over one row ([#654]).
 
 ### 🚀 Distribution
 
@@ -290,6 +293,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#651 Send a join on the inner side as a subquery"
   [#653]: https://github.com/ClickHouse/pg_clickhouse/pull/653
     "ClickHouse/pg_clickhouse#653 Don't push down window functions under DISTINCT"
+  [#654]: https://github.com/ClickHouse/pg_clickhouse/pull/654
+    "ClickHouse/pg_clickhouse#654 Return NULL from aggregates where Postgres does"
 
 ## [v0.11.1] — 2026-11-09
 

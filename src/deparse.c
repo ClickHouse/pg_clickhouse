@@ -333,6 +333,8 @@ static void
 appendGroupByClause(List* tlist, deparse_expr_cxt* context);
 static CustomObjectDef*
 appendFunctionName(Oid funcid, deparse_expr_cxt* context);
+static bool
+is_sample_agg(Oid funcid);
 static Node*
 deparseSortGroupClause(
     Index ref,
@@ -1659,6 +1661,11 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         if (!chfdw_is_shippable(
                 node, wfunc->winfnoid, ProcedureRelationId, fpinfo, &cdef
             )) {
+            return false;
+        }
+
+        /* Over one row these are NaN in ClickHouse and NULL in Postgres */
+        if (is_sample_agg(wfunc->winfnoid)) {
             return false;
         }
 
@@ -6692,6 +6699,30 @@ agg_needs_or_null(Aggref* node, deparse_expr_cxt* context) {
     case F_BOOL_OR:
     case F_EVERY:
     case F_STRING_AGG_TEXT_TEXT:
+    case F_BIT_AND_INT2:
+    case F_BIT_AND_INT4:
+    case F_BIT_AND_INT8:
+    case F_BIT_OR_INT2:
+    case F_BIT_OR_INT4:
+    case F_BIT_OR_INT8:
+    case F_BIT_XOR_INT2:
+    case F_BIT_XOR_INT4:
+    case F_BIT_XOR_INT8:
+#if PG_VERSION_NUM >= 160000
+    case F_ANY_VALUE:
+#endif
+    case F_STDDEV_INT2:
+    case F_STDDEV_INT4:
+    case F_STDDEV_INT8:
+    case F_STDDEV_FLOAT4:
+    case F_STDDEV_FLOAT8:
+    case F_STDDEV_NUMERIC:
+    case F_VARIANCE_INT2:
+    case F_VARIANCE_INT4:
+    case F_VARIANCE_INT8:
+    case F_VARIANCE_FLOAT4:
+    case F_VARIANCE_FLOAT8:
+    case F_VARIANCE_NUMERIC:
     case F_CORR:
     case F_COVAR_POP:
     case F_COVAR_SAMP:
@@ -6734,6 +6765,87 @@ agg_needs_or_null(Aggref* node, deparse_expr_cxt* context) {
     default:
         return false;
     }
+}
+
+/* Aggregates that Postgres makes NULL over fewer than two rows */
+static bool
+is_sample_agg(Oid funcid) {
+    switch (funcid) {
+    case F_STDDEV_INT2:
+    case F_STDDEV_INT4:
+    case F_STDDEV_INT8:
+    case F_STDDEV_FLOAT4:
+    case F_STDDEV_FLOAT8:
+    case F_STDDEV_NUMERIC:
+    case F_STDDEV_SAMP_INT2:
+    case F_STDDEV_SAMP_INT4:
+    case F_STDDEV_SAMP_INT8:
+    case F_STDDEV_SAMP_FLOAT4:
+    case F_STDDEV_SAMP_FLOAT8:
+    case F_STDDEV_SAMP_NUMERIC:
+    case F_VARIANCE_INT2:
+    case F_VARIANCE_INT4:
+    case F_VARIANCE_INT8:
+    case F_VARIANCE_FLOAT4:
+    case F_VARIANCE_FLOAT8:
+    case F_VARIANCE_NUMERIC:
+    case F_VAR_SAMP_INT2:
+    case F_VAR_SAMP_INT4:
+    case F_VAR_SAMP_INT8:
+    case F_VAR_SAMP_FLOAT4:
+    case F_VAR_SAMP_FLOAT8:
+    case F_VAR_SAMP_NUMERIC:
+    case F_CORR:
+    case F_COVAR_SAMP:
+    case F_REGR_INTERCEPT:
+    case F_REGR_R2:
+    case F_REGR_SLOPE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/*
+ * ClickHouse returns NaN for a sample aggregate over one row. Open an if() that
+ * returns NULL for fewer than two rows, as Postgres counts them: without NULL
+ * arguments, and honoring FILTER and DISTINCT.
+ */
+static void
+deparseSampleGuard(Aggref* node, deparse_expr_cxt* context) {
+    StringInfo buf  = context->buf;
+    bool distinct   = node->aggdistinct != NIL;
+    const char* sep = "";
+    ListCell* lc;
+
+    appendStringInfoString(
+        buf,
+        !distinct         ? "if(countIf("
+        : node->aggfilter ? "if(uniqExactIf("
+                          : "if(uniqExact("
+    );
+    foreach (lc, node->args) {
+        TargetEntry* tle = lfirst_node(TargetEntry, lc);
+
+        appendStringInfoString(buf, sep);
+        if (distinct) {
+            deparseExpr(tle->expr, context);
+            sep = ", ";
+        } else {
+            appendStringInfoChar(buf, '(');
+            deparseExpr(tle->expr, context);
+            appendStringInfoString(buf, ") IS NOT NULL");
+            sep = " AND ";
+        }
+    }
+    if (node->aggfilter) {
+        appendStringInfoString(buf, distinct ? ", ((" : " AND ((");
+        context->truth_ctx = true; /* FILTER only qualifies rows */
+        deparseExpr((Expr*)node->aggfilter, context);
+        context->truth_ctx = false;
+        appendStringInfoString(buf, ") > 0)");
+    }
+    appendStringInfoString(buf, ") < 2, NULL, ");
 }
 
 /*
@@ -6800,6 +6912,10 @@ deparseAggref(Aggref* node, deparse_expr_cxt* context) {
     bool count_guard = or_null && agg_uses_count_guard(node, name, context);
     if (count_guard) {
         appendStringInfoString(buf, "if(count() = 0, NULL, ");
+    }
+    bool sample_guard = !merge && is_sample_agg(node->aggfnoid);
+    if (sample_guard) {
+        deparseSampleGuard(node, context);
     }
 
     /* Find aggregate name from aggfnoid which is a pg_proc entry */
@@ -7005,6 +7121,9 @@ deparseAggref(Aggref* node, deparse_expr_cxt* context) {
     }
 
     while (brcount--) {
+        appendStringInfoChar(buf, ')');
+    }
+    if (sample_guard) {
         appendStringInfoChar(buf, ')');
     }
 
