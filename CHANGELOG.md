@@ -191,6 +191,8 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed pushed-down aggregates returning `NaN`, `0`, or `-1` instead of
     `NULL` over no rows, and sample aggregates such as `stddev_samp` returning
     `NaN` over one row ([#654]).
+*   Fixed pushed-down `LIKE` and `ILIKE` matching differently when a pattern
+    has a backslash before an ordinary character ([#655]).
 
 ### 🚀 Distribution
 
@@ -295,6 +297,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#653 Don't push down window functions under DISTINCT"
   [#654]: https://github.com/ClickHouse/pg_clickhouse/pull/654
     "ClickHouse/pg_clickhouse#654 Return NULL from aggregates where Postgres does"
+  [#655]: https://github.com/ClickHouse/pg_clickhouse/pull/655
+    "ClickHouse/pg_clickhouse#655 Fix pushdown of LIKE patterns with backslashes"
 
 ## [v0.11.1] — 2026-11-09
 

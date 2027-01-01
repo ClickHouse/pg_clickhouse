@@ -255,6 +255,12 @@ static void
 deparseOpExpr(OpExpr* node, deparse_expr_cxt* context);
 static void
 deparseOperatorName(StringInfo buf, Form_pg_operator opform);
+static bool
+is_like_operator(Oid opno);
+static bool
+ends_with_escape(const char* pattern);
+static void
+deparseLikePattern(Expr* pattern, deparse_expr_cxt* context);
 static void
 deparseDistinctExpr(DistinctExpr* node, deparse_expr_cxt* context);
 static void
@@ -1348,6 +1354,17 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
          */
         if (!chfdw_is_shippable(node, oe->opno, OperatorRelationId, fpinfo, NULL)) {
             return false;
+        }
+
+        /* ClickHouse rejects a pattern that ends with a lone backslash */
+        if (IsA(node, OpExpr) && is_like_operator(oe->opno)) {
+            Node* pattern = lsecond(oe->args);
+
+            if (IsA(pattern, Const) && !((Const*)pattern)->constisnull &&
+                ((Const*)pattern)->consttype == TEXTOID &&
+                ends_with_escape(TextDatumGetCString(((Const*)pattern)->constvalue))) {
+                return false;
+            }
         }
 
         cdef = chfdw_check_for_custom_operator(oe->opno, NULL);
@@ -5939,13 +5956,93 @@ deparseOpExpr(OpExpr* node, deparse_expr_cxt* context) {
     if (oprkind == 'l' || oprkind == 'b') {
         arg = list_tail(node->args);
         appendStringInfoChar(buf, ' ');
-        deparseExpr(lfirst(arg), context);
+        if (is_like_operator(node->opno) && exprType(lfirst(arg)) == TEXTOID) {
+            deparseLikePattern(lfirst(arg), context);
+        } else {
+            deparseExpr(lfirst(arg), context);
+        }
     }
 
     appendStringInfoChar(buf, ')');
 
 cleanup:
     ReleaseSysCache(tuple);
+}
+
+static bool
+is_like_operator(Oid opno) {
+    if (!chfdw_is_builtin(opno)) {
+        return false;
+    }
+
+    switch (get_opcode(opno)) {
+    case F_TEXTLIKE:
+    case F_TEXTNLIKE:
+    case F_TEXTICLIKE:
+    case F_TEXTICNLIKE:
+    case F_NAMELIKE:
+    case F_NAMENLIKE:
+    case F_NAMEICLIKE:
+    case F_NAMEICNLIKE:
+    case F_BPCHARLIKE:
+    case F_BPCHARNLIKE:
+    case F_BPCHARICLIKE:
+    case F_BPCHARICNLIKE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Does the pattern end with a backslash that escapes nothing? */
+static bool
+ends_with_escape(const char* pattern) {
+    size_t len = strlen(pattern);
+    size_t n   = 0;
+
+    while (n < len && pattern[len - n - 1] == '\\') {
+        n++;
+    }
+    return n % 2 == 1;
+}
+
+/*
+ * In Postgres a backslash in a LIKE pattern makes the next character literal.
+ * ClickHouse does that only before %, _, and \, and otherwise matches the
+ * backslash itself, so remove it before any other character.
+ */
+static void
+deparseLikePattern(Expr* pattern, deparse_expr_cxt* context) {
+    StringInfo buf = context->buf;
+
+    if (IsA(pattern, Const) && !((Const*)pattern)->constisnull &&
+        ((Const*)pattern)->consttype == TEXTOID) {
+        const char* c = TextDatumGetCString(((Const*)pattern)->constvalue);
+        StringInfoData out;
+
+        initStringInfo(&out);
+        for (; *c; c++) {
+            if (*c == '\\' && c[1]) {
+                if (c[1] == '%' || c[1] == '_' || c[1] == '\\') {
+                    appendStringInfoChar(&out, *c);
+                }
+                c++;
+            }
+            appendStringInfoChar(&out, *c);
+        }
+        deparseStringLiteral(buf, out.data);
+        pfree(out.data);
+        return;
+    }
+
+    /* Use `replaceRegexpAll()` to revise a pattern known only in ClickHouse. */
+    appendStringInfoString(buf, "replaceRegexpAll(");
+    deparseExpr(pattern, context);
+    appendStringInfoString(buf, ", ");
+    deparseStringLiteral(buf, "(\\\\[%_\\\\])|\\\\(.)");
+    appendStringInfoString(buf, ", ");
+    deparseStringLiteral(buf, "\\1\\2");
+    appendStringInfoChar(buf, ')');
 }
 
 /*
