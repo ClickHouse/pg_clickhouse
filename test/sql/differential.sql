@@ -124,6 +124,13 @@ $$);
 CALL clickhouse_perform('differential_admin', $$
     INSERT INTO differential_test.t3 VALUES (1, 1, 'p'), (2, 1, 'q'), (3, 3, 'r'), (4, NULL, 's'), (5, 9, 't'), (6, 6, 'p')
 $$);
+CALL clickhouse_perform('differential_admin', $$
+    CREATE TABLE differential_test.ids (id Int32, u Nullable(UUID)) ENGINE = MergeTree ORDER BY id
+$$);
+CALL clickhouse_perform('differential_admin', $$
+    INSERT INTO differential_test.ids VALUES
+        (1, '00000000-0000-0000-0000-000000000001'), (2, NULL), (3, '00000000-0000-0000-0000-000000000003')
+$$);
 
 -- The foreign tables, and local tables with the same rows
 CREATE SCHEMA differential_f;
@@ -308,7 +315,18 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('extract epoch range',   '#550', $q$SELECT id FROM old_times WHERE extract(epoch FROM ts) < 0$q$, NULL),
 ('date_trunc range',      '#551', $q$SELECT id, date_trunc('day', ts) FROM old_times GROUP BY 1, 2$q$, NULL),
 ('array subscript',       '#552', $q$SELECT id FROM arrs WHERE arr[2] IS NULL$q$, NULL),
-('greatest date',         '#553', $q$SELECT id FROM times WHERE greatest(d, DATE '2000-01-01') = '2000-01-01'$q$, NULL),
+('greatest date',         NULL, $q$SELECT id FROM times WHERE greatest(d, DATE '2000-01-01') = '2000-01-01'$q$, NULL),
+('distinct from date',    NULL, $q$SELECT id FROM times WHERE d IS DISTINCT FROM DATE '2024-01-15'$q$, NULL),
+('group by coalesce date', NULL, $q$SELECT coalesce(d, DATE '2000-01-01'), count(*) FROM times GROUP BY 1$q$, NULL),
+('max of case date',      NULL, $q$SELECT max(CASE WHEN id = 1 THEN d ELSE DATE '2000-01-01' END) FROM times$q$, NULL),
+('date after timestamp',  NULL, $q$SELECT id FROM times WHERE d >= TIMESTAMP '2024-01-15 00:00:00'$q$, NULL),
+('date before infinity',  NULL, $q$SELECT id FROM times WHERE d < 'infinity'$q$, NULL),
+('date plus time',        NULL, $q$SELECT id FROM times WHERE d + TIME '03:00' > '2024-01-15'$q$, NULL),
+('greatest timestamp',    NULL, $q$SELECT id FROM times WHERE greatest(ts, TIMESTAMP '2024-03-01') = '2024-03-01'$q$, NULL),
+('distinct from timestamp', NULL, $q$SELECT id FROM times WHERE ts IS DISTINCT FROM TIMESTAMP '2024-01-15 00:00:00'$q$, NULL),
+('group by coalesce timestamp', NULL, $q$SELECT coalesce(ts, TIMESTAMP '2000-01-01'), count(*) FROM times GROUP BY 1$q$, NULL),
+('distinct from uuid',    NULL, $q$SELECT id FROM ids WHERE u IS DISTINCT FROM '00000000-0000-0000-0000-000000000001'$q$, NULL),
+('greatest uuid',         NULL, $q$SELECT id FROM ids WHERE greatest(u, '00000000-0000-0000-0000-000000000002') = '00000000-0000-0000-0000-000000000003'$q$, NULL),
 ('numeric modulo',        '#554', $q$SELECT id, n % 2 FROM nums GROUP BY 1, 2$q$, NULL),
 ('varchar cast',          '#555', $q$SELECT id, t::varchar(3) FROM strs GROUP BY 1, 2$q$, NULL),
 ('session time zone',     '#556', $q$SELECT id FROM times WHERE ts >= d$q$, '{timezone,America/New_York}'),

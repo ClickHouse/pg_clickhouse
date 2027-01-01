@@ -244,6 +244,14 @@ deparseVar(Var* node, deparse_expr_cxt* context);
 static void
 deparseConst(Const* node, deparse_expr_cxt* context, bool showtype);
 static void
+deparseCommonTypeArg(Expr* expr, deparse_expr_cxt* context);
+static bool
+has_infinite_time(Const* node);
+static bool
+has_time_const(List* exprs);
+static void
+deparseOperand(Expr* expr, Expr* other, deparse_expr_cxt* context);
+static void
 deparseParam(Param* node, deparse_expr_cxt* context);
 static void
 deparseSubscriptingRef(SubscriptingRef* node, deparse_expr_cxt* context);
@@ -1146,6 +1154,10 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             !is_whole_seconds((Const*)node)) {
             return false;
         }
+        /* ClickHouse has no infinite dates or timestamps */
+        if (has_infinite_time((Const*)node)) {
+            return false;
+        }
         break;
     case T_Param: {
         Param* p = (Param*)node;
@@ -1363,6 +1375,21 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
             if (IsA(pattern, Const) && !((Const*)pattern)->constisnull &&
                 ((Const*)pattern)->consttype == TEXTOID &&
                 ends_with_escape(TextDatumGetCString(((Const*)pattern)->constvalue))) {
+                return false;
+            }
+        }
+
+        if (IsA(node, DistinctExpr) && has_time_const(oe->args)) {
+            return false;
+        }
+
+        /* ClickHouse cannot add a time, which is a String there, to a date */
+        if (IsA(node, OpExpr) && list_length(oe->args) == 2) {
+            Oid left  = exprType(linitial(oe->args));
+            Oid right = exprType(lsecond(oe->args));
+
+            if ((left == DATEOID && (right == TIMEOID || right == TIMETZOID)) ||
+                (right == DATEOID && (left == TIMEOID || left == TIMETZOID))) {
                 return false;
             }
         }
@@ -1712,12 +1739,20 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
         CaseExpr* caseexpr = (CaseExpr*)node;
         ListCell* lc;
 
+        if (has_time_const(list_make1(caseexpr->defresult))) {
+            return false;
+        }
+
         if (!foreign_expr_walker((Node*)caseexpr->arg, glob_cxt, EXPR_CTX_EXACT)) {
             return false;
         }
 
         foreach (lc, caseexpr->args) {
             CaseWhen* when = lfirst_node(CaseWhen, lc);
+
+            if (has_time_const(list_make1(when->result))) {
+                return false;
+            }
 
             /* A WHEN condition takes the same branch for NULL and FALSE */
             if (!foreign_expr_walker((Node*)when->expr, glob_cxt, EXPR_CTX_TRUTH)) {
@@ -1742,15 +1777,36 @@ foreign_expr_walker(Node* node, foreign_glob_cxt* glob_cxt, ExprTruthCtx ctx) {
     case T_CoalesceExpr: {
         CoalesceExpr* ce = (CoalesceExpr*)node;
 
+        if (has_time_const(ce->args)) {
+            return false;
+        }
+
         if (!foreign_expr_walker((Node*)ce->args, glob_cxt, EXPR_CTX_EXACT)) {
             return false;
         }
     } break;
     case T_MinMaxExpr: {
         MinMaxExpr* me = (MinMaxExpr*)node;
+        ListCell* lc;
 
         if (!foreign_expr_walker((Node*)me->args, glob_cxt, EXPR_CTX_EXACT)) {
             return false;
+        }
+
+        if (has_time_const(me->args)) {
+            return false;
+        }
+
+        /* Before 24.12 greatest() and least() return NULL for a NULL argument */
+        foreach (lc, me->args) {
+            Node* arg = lfirst(lc);
+
+            if (IsA(arg, Const) &&
+                (((Const*)arg)->consttype == DATEOID ||
+                 ((Const*)arg)->consttype == UUIDOID) &&
+                !server_version_ge(glob_cxt->root, glob_cxt->foreignrel, 24, 12)) {
+                return false;
+            }
         }
     } break;
     case T_CoerceViaIO: {
@@ -4018,6 +4074,104 @@ cleanup:
 }
 
 /*
+ * Deparse an argument of an expression whose arguments need a common type.
+ * ClickHouse converts a string to the type of a column it is compared with, but
+ * not here, so say which type a date or uuid constant has.
+ */
+static void
+deparseCommonTypeArg(Expr* expr, deparse_expr_cxt* context) {
+    if (IsA(expr, Const) && (((Const*)expr)->consttype == DATEOID ||
+                             ((Const*)expr)->consttype == UUIDOID)) {
+        deparseConst((Const*)expr, context, true);
+    } else {
+        deparseExpr(expr, context);
+    }
+}
+
+/*
+ * Deparse an operand of a comparison with `other`. ClickHouse converts a string
+ * to the type of the other side, but cannot read a timestamp as a date.
+ */
+static void
+deparseOperand(Expr* expr, Expr* other, deparse_expr_cxt* context) {
+    if (IsA(expr, Const) && ((Const*)expr)->consttype == TIMESTAMPOID &&
+        exprType((Node*)other) == DATEOID) {
+        deparseConst((Const*)expr, context, true);
+    } else {
+        deparseExpr(expr, context);
+    }
+}
+
+/*
+ * Is one of these a time or timestamp constant, maybe cast to timestamptz?
+ * ClickHouse gets it as a string and may not find a common type with it.
+ * Casting it is not safe: a timestamp's time zone would have to match the
+ * column's, and a time column may be a String.
+ */
+static bool
+has_time_const(List* exprs) {
+    ListCell* lc;
+
+    foreach (lc, exprs) {
+        Node* node = lfirst(lc);
+
+        if (node && IsA(node, FuncExpr) &&
+            ((FuncExpr*)node)->funcid == F_TIMESTAMPTZ_TIMESTAMP) {
+            node = linitial(((FuncExpr*)node)->args);
+        }
+        if (node && IsA(node, Const) && !((Const*)node)->constisnull &&
+            (((Const*)node)->consttype == TIMESTAMPOID ||
+             ((Const*)node)->consttype == TIMEOID)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Is the constant, or an element of it, an infinite date or timestamp? */
+static bool
+has_infinite_time(Const* node) {
+    Oid type = get_element_type(node->consttype);
+    Datum* elts;
+    bool* nulls;
+    int n;
+    int16 len;
+    bool byval;
+    char align;
+
+    if (node->constisnull) {
+        return false;
+    }
+    if (!OidIsValid(type)) {
+        type  = node->consttype;
+        elts  = &node->constvalue;
+        n     = 1;
+        nulls = NULL;
+    } else if (type == DATEOID || type == TIMESTAMPOID || type == TIMESTAMPTZOID) {
+        ArrayType* array = DatumGetArrayTypeP(node->constvalue);
+
+        get_typlenbyvalalign(type, &len, &byval, &align);
+        deconstruct_array(array, type, len, byval, align, &elts, &nulls, &n);
+    } else {
+        return false;
+    }
+
+    for (int i = 0; i < n; i++) {
+        if (nulls && nulls[i]) {
+            continue;
+        }
+        if (type == DATEOID && DATE_NOT_FINITE(DatumGetDateADT(elts[i]))) {
+            return true;
+        }
+        if ((type == TIMESTAMPOID || type == TIMESTAMPTZOID) &&
+            TIMESTAMP_NOT_FINITE(DatumGetTimestamp(elts[i]))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
  * Deparse given Param node.
  *
  * If we're generating the query "for real", add the Param to
@@ -5916,7 +6070,11 @@ deparseOpExpr(OpExpr* node, deparse_expr_cxt* context) {
             goto cleanup;
         }
 
-        deparseExpr(lfirst(arg), context);
+        if (oprkind == 'b') {
+            deparseOperand(lfirst(arg), lsecond(node->args), context);
+        } else {
+            deparseExpr(lfirst(arg), context);
+        }
         appendStringInfoChar(buf, ' ');
     }
 
@@ -5958,6 +6116,8 @@ deparseOpExpr(OpExpr* node, deparse_expr_cxt* context) {
         appendStringInfoChar(buf, ' ');
         if (is_like_operator(node->opno) && exprType(lfirst(arg)) == TEXTOID) {
             deparseLikePattern(lfirst(arg), context);
+        } else if (oprkind == 'b') {
+            deparseOperand(lfirst(arg), linitial(node->args), context);
         } else {
             deparseExpr(lfirst(arg), context);
         }
@@ -6077,9 +6237,9 @@ deparseDistinctExpr(DistinctExpr* node, deparse_expr_cxt* context) {
     Assert(list_length(node->args) == 2);
 
     appendStringInfoChar(buf, '(');
-    deparseExpr(linitial(node->args), context);
+    deparseCommonTypeArg(linitial(node->args), context);
     appendStringInfoString(buf, " IS DISTINCT FROM ");
-    deparseExpr(lsecond(node->args), context);
+    deparseCommonTypeArg(lsecond(node->args), context);
     appendStringInfoChar(buf, ')');
 }
 
@@ -7448,7 +7608,7 @@ deparseCaseExpr(CaseExpr* node, deparse_expr_cxt* context) {
         bool isnull = (IsA(node, Const) && ((Const*)(node))->constisnull);             \
         if (conv && !isnull)                                                           \
             appendStringInfoString(buf, conv);                                         \
-        deparseExpr(node, context);                                                    \
+        deparseCommonTypeArg(node, context);                                           \
         if (conv && !isnull)                                                           \
             appendStringInfoChar(buf, ')');                                            \
     } while (0)
@@ -7605,7 +7765,7 @@ deparseCoalesceExpr(CoalesceExpr* node, deparse_expr_cxt* context) {
         context->nullable_cast = IsA(arg, CoerceViaIO) && arg != llast(node->args);
 
         first = false;
-        deparseExpr(arg, context);
+        deparseCommonTypeArg(arg, context);
         context->nullable_cast = false;
     }
     appendStringInfoChar(buf, ')');
@@ -7632,7 +7792,7 @@ deparseMinMaxExpr(MinMaxExpr* node, deparse_expr_cxt* context) {
 
         first = false;
 
-        deparseExpr(lfirst(lc), context);
+        deparseCommonTypeArg(lfirst(lc), context);
     }
     appendStringInfoChar(buf, ')');
 }
