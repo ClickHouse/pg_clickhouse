@@ -212,11 +212,11 @@ SELECT id, name FROM ilike_regex_http.events WHERE name ILIKE 'page_____' ORDER 
 -- ~ (case-sensitive regex match)
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, name FROM ilike_regex_bin.events WHERE name ~ '^page' ORDER BY id;
-                                                             QUERY PLAN                                                              
--------------------------------------------------------------------------------------------------------------------------------------
+                                                     QUERY PLAN                                                     
+--------------------------------------------------------------------------------------------------------------------
  Foreign Scan on ilike_regex_bin.events
    Output: id, name
-   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE (match(name, concat('(?-s)', '^page'))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE (match(name, '^page')) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT id, name FROM ilike_regex_bin.events WHERE name ~ '^page' ORDER BY id;
@@ -228,11 +228,11 @@ SELECT id, name FROM ilike_regex_bin.events WHERE name ~ '^page' ORDER BY id;
 -- !~ (case-sensitive regex no match)
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, name FROM ilike_regex_bin.events WHERE name !~ '^page' ORDER BY id;
-                                                                QUERY PLAN                                                                 
--------------------------------------------------------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                        
+--------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on ilike_regex_bin.events
    Output: id, name
-   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE ((NOT match(name, concat('(?-s)', '^page')))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE ((NOT match(name, '^page'))) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT id, name FROM ilike_regex_bin.events WHERE name !~ '^page' ORDER BY id;
@@ -252,11 +252,11 @@ SELECT id, name FROM ilike_regex_bin.events WHERE name !~ '^page' ORDER BY id;
 -- ~ with alternation pattern
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, name FROM ilike_regex_bin.events WHERE name ~ '^(purchase|share)$' ORDER BY id;
-                                                                    QUERY PLAN                                                                    
---------------------------------------------------------------------------------------------------------------------------------------------------
+                                                           QUERY PLAN                                                            
+---------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on ilike_regex_bin.events
    Output: id, name
-   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE (match(name, concat('(?-s)', '^(purchase|share)$'))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE (match(name, '^(purchase|share)$')) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT id, name FROM ilike_regex_bin.events WHERE name ~ '^(purchase|share)$' ORDER BY id;
@@ -269,12 +269,12 @@ SELECT id, name FROM ilike_regex_bin.events WHERE name ~ '^(purchase|share)$' OR
 -- ~ in aggregate context
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT count(*) FROM ilike_regex_bin.events WHERE name ~ '_view$';
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Foreign Scan
    Output: (count(*))
    Relations: Aggregate on (events)
-   Remote SQL: SELECT count(*) FROM ilike_regex_test.events WHERE (match(name, concat('(?-s)', '_view$')))
+   Remote SQL: SELECT count(*) FROM ilike_regex_test.events WHERE (match(name, '_view$'))
 (4 rows)
 
 SELECT count(*) FROM ilike_regex_bin.events WHERE name ~ '_view$';
@@ -286,11 +286,11 @@ SELECT count(*) FROM ilike_regex_bin.events WHERE name ~ '_view$';
 -- ~ with path column (test regex with slashes)
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, path FROM ilike_regex_bin.events WHERE path ~ '^/auth/' ORDER BY id;
-                                                              QUERY PLAN                                                               
----------------------------------------------------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
  Foreign Scan on ilike_regex_bin.events
    Output: id, path
-   Remote SQL: SELECT id, path FROM ilike_regex_test.events WHERE (match(path, concat('(?-s)', '^/auth/'))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, path FROM ilike_regex_test.events WHERE (match(path, '^/auth/')) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT id, path FROM ilike_regex_bin.events WHERE path ~ '^/auth/' ORDER BY id;
@@ -303,11 +303,11 @@ SELECT id, path FROM ilike_regex_bin.events WHERE path ~ '^/auth/' ORDER BY id;
 -- POSIX regex with http driver
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, name FROM ilike_regex_http.events WHERE name ~ '^page' ORDER BY id;
-                                                             QUERY PLAN                                                              
--------------------------------------------------------------------------------------------------------------------------------------
+                                                     QUERY PLAN                                                     
+--------------------------------------------------------------------------------------------------------------------
  Foreign Scan on ilike_regex_http.events
    Output: id, name
-   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE (match(name, concat('(?-s)', '^page'))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE (match(name, '^page')) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT id, name FROM ilike_regex_http.events WHERE name ~ '^page' ORDER BY id;
@@ -318,11 +318,11 @@ SELECT id, name FROM ilike_regex_http.events WHERE name ~ '^page' ORDER BY id;
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, name FROM ilike_regex_http.events WHERE name !~ '^page' ORDER BY id;
-                                                                QUERY PLAN                                                                 
--------------------------------------------------------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                        
+--------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on ilike_regex_http.events
    Output: id, name
-   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE ((NOT match(name, concat('(?-s)', '^page')))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE ((NOT match(name, '^page'))) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT id, name FROM ilike_regex_http.events WHERE name !~ '^page' ORDER BY id;
@@ -345,11 +345,11 @@ SELECT id, name FROM ilike_regex_http.events WHERE name !~ '^page' ORDER BY id;
 -- ~* (case-insensitive regex) should be pushed down
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, name FROM ilike_regex_bin.events WHERE name ~* '^page' ORDER BY id;
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                             
+------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on ilike_regex_bin.events
    Output: id, name
-   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE (match(name, concat('(?i-s)', '^page'))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE (match(name, concat('(?i)', '^page'))) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT id, name FROM ilike_regex_bin.events WHERE name ~* '^page' ORDER BY id;
@@ -363,11 +363,11 @@ SELECT id, name FROM ilike_regex_bin.events WHERE name ~* '^page' ORDER BY id;
 -- !~* (case-insensitive regex negation) should be pushed down
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, name FROM ilike_regex_bin.events WHERE name !~* '^page' ORDER BY id;
-                                                                 QUERY PLAN                                                                 
---------------------------------------------------------------------------------------------------------------------------------------------
+                                                                QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on ilike_regex_bin.events
    Output: id, name
-   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE ((NOT match(name, concat('(?i-s)', '^page')))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE ((NOT match(name, concat('(?i)', '^page')))) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT id, name FROM ilike_regex_bin.events WHERE name !~* '^page' ORDER BY id;
@@ -385,11 +385,11 @@ SELECT id, name FROM ilike_regex_bin.events WHERE name !~* '^page' ORDER BY id;
 -- ~* with http driver
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT id, name FROM ilike_regex_http.events WHERE name ~* '^page' ORDER BY id;
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                             
+------------------------------------------------------------------------------------------------------------------------------------
  Foreign Scan on ilike_regex_http.events
    Output: id, name
-   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE (match(name, concat('(?i-s)', '^page'))) ORDER BY id ASC NULLS LAST
+   Remote SQL: SELECT id, name FROM ilike_regex_test.events WHERE (match(name, concat('(?i)', '^page'))) ORDER BY id ASC NULLS LAST
 (3 rows)
 
 SELECT id, name FROM ilike_regex_http.events WHERE name ~* '^page' ORDER BY id;
