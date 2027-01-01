@@ -52,6 +52,29 @@ SELECT xmin, t_http FROM t_http WHERE b IS NULL;
 SELECT ctid, a FROM t_bin;
 SELECT ctid, a FROM t_http;
 
+-- A row lock on a partitioned table or an inheritance parent asks every child
+-- for ctid, even when the query does not name it.
+CREATE TABLE parted (a int, b text) PARTITION BY RANGE (a);
+CREATE FOREIGN TABLE parted_ch PARTITION OF parted FOR VALUES FROM (1) TO (10)
+	SERVER system_columns_bin OPTIONS (table_name 't');
+CREATE TABLE parted_local PARTITION OF parted FOR VALUES FROM (10) TO (20);
+INSERT INTO parted_local VALUES (10, 'ten');
+CREATE TABLE parent (a int, b text);
+CREATE FOREIGN TABLE child () INHERITS (parent)
+	SERVER system_columns_http OPTIONS (table_name 't');
+INSERT INTO parent VALUES (10, 'ten');
+CREATE TABLE picks (a int, b text);
+INSERT INTO picks VALUES (1, NULL), (10, NULL);
+
+SELECT a, b FROM parted ORDER BY a FOR UPDATE;
+SELECT a, b FROM parted WHERE a = 10 FOR UPDATE;
+SELECT * FROM parent ORDER BY a FOR SHARE;
+SELECT p.a, p.b FROM parted p JOIN picks USING (a) ORDER BY p.a FOR UPDATE;
+UPDATE picks SET b = p.b FROM parted p WHERE picks.a = p.a;
+SELECT * FROM picks ORDER BY a;
+
+DROP TABLE parted, parent, picks CASCADE;
+
 -- Cleanup
 CALL clickhouse_perform('system_columns_admin', 'DROP DATABASE system_columns_test');
 DROP USER MAPPING FOR CURRENT_USER SERVER system_columns_bin;
