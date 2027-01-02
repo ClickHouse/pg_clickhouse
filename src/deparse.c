@@ -5909,9 +5909,9 @@ deparseOpExpr(OpExpr* node, deparse_expr_cxt* context) {
             }
             appendStringInfoString(buf, "match(");
             deparseExpr(linitial(node->args), context);
-            appendStringInfo(buf, ", concat('(?%s-s)', ", icase ? "i" : "");
+            appendStringInfoString(buf, icase ? ", concat('(?i)', " : ", ");
             deparseExpr(lsecond(node->args), context);
-            appendStringInfoString(buf, "))");
+            appendStringInfoString(buf, icase ? "))" : ")");
             if (negated) {
                 appendStringInfoChar(buf, ')');
             }

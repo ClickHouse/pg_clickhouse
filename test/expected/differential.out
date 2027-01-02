@@ -116,7 +116,11 @@ INSERT INTO differential.queries (name, issue, query, settings) VALUES
 ('any timestamptz array', NULL, $q$SELECT id FROM times WHERE ts = ANY (ARRAY['2024-01-15 00:00:00+00']::timestamptz[])$q$, NULL),
 ('datestyle',             '#544', $q$SELECT id FROM times WHERE d = '2024-01-15'$q$, '{datestyle,"SQL, DMY"}'),
 ('extra_float_digits',    '#544', $q$SELECT id FROM nums WHERE f < 2.7000000000000006::float8 AND f > 2.6999999999999997::float8$q$, '{extra_float_digits,0}'),
-('regex newline',         '#545', $q$SELECT id FROM strs WHERE t ~ 'line1.line2'$q$, NULL),
+('regex newline',         NULL, $q$SELECT id FROM strs WHERE t ~ 'line1.line2'$q$, NULL),
+('regex newline negated', NULL, $q$SELECT id FROM strs WHERE t !~ 'line1.line2'$q$, NULL),
+('iregex newline',        NULL, $q$SELECT id FROM strs WHERE t ~* 'LINE1.LINE2'$q$, NULL),
+('iregex newline negated', NULL, $q$SELECT id FROM strs WHERE t !~* 'LINE1.LINE2'$q$, NULL),
+('similar to newline',    NULL, $q$SELECT id FROM strs WHERE t SIMILAR TO 'line1%'$q$, NULL),
 ('cast to text of null',  '#546', $q$SELECT id FROM nums WHERE i::text LIKE '1%'$q$, NULL),
 ('numeric to text',       '#546', $q$SELECT id, n::text FROM nums GROUP BY 1, 2$q$, NULL),
 ('float to int',          '#547', $q$SELECT id, f::int FROM nums WHERE id <= 7 GROUP BY 1, 2$q$, NULL),
@@ -252,7 +256,11 @@ SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORD
  any timestamptz array       |       | same
  datestyle                   | #544  | ERROR
  extra_float_digits          | #544  | DIFFERENT
- regex newline               | #545  | DIFFERENT
+ regex newline               |       | same
+ regex newline negated       |       | same
+ iregex newline              |       | same
+ iregex newline negated      |       | same
+ similar to newline          |       | same
  cast to text of null        | #546  | ERROR
  numeric to text             | #546  | ERROR
  float to int                | #547  | DIFFERENT
@@ -287,7 +295,7 @@ SELECT name, coalesce(issue, '') AS issue, status FROM differential.statuses ORD
  nan comparison              | #561  | DIFFERENT
  var_pop                     | #562  | DIFFERENT
  avg                         | #568  | DIFFERENT
-(130 rows)
+(134 rows)
 
 -- A known difference that is the same now, or a difference without an issue
 SELECT name, issue, status FROM differential.statuses
