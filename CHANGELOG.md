@@ -196,6 +196,8 @@ All notable changes to this project will be documented in this file. It uses the
 *   Fixed pushed-down `greatest`, `coalesce`, `CASE`, and `IS DISTINCT FROM`
     failing with a `date`, `timestamp`, `time`, or `uuid` constant, and errors
     from `infinity` values and `date + time` ([#656]).
+*   Fixed `FOR UPDATE` and `FOR SHARE` failing on a partitioned table or
+    inheritance parent with a foreign child ([#658]).
 
 ### 🚀 Distribution
 
@@ -304,6 +306,8 @@ All notable changes to this project will be documented in this file. It uses the
     "ClickHouse/pg_clickhouse#655 Fix pushdown of LIKE patterns with backslashes"
   [#656]: https://github.com/ClickHouse/pg_clickhouse/pull/656
     "ClickHouse/pg_clickhouse#656 Give date and uuid constants their type where needed"
+  [#658]: https://github.com/ClickHouse/pg_clickhouse/pull/658
+    "ClickHouse/pg_clickhouse#658 Allow row locks on parents of foreign tables"
 
 ## [v0.11.1] — 2026-11-09
 

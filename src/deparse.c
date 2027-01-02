@@ -34,6 +34,7 @@
 #include "nodes/nodes.h"
 #include "nodes/primnodes.h"
 #include "optimizer/clauses.h"
+#include "optimizer/prep.h"
 #include "optimizer/tlist.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
@@ -216,6 +217,7 @@ deparseTargetList(
     Relation rel,
     Bitmapset* attrs_used,
     bool qualify_col,
+    bool rowmarked,
     List** retrieved_attrs
 );
 static void
@@ -2604,7 +2606,14 @@ deparseSelectSql(
         Relation rel = table_open(rte->relid, NoLock);
 
         deparseTargetList(
-            buf, rte, foreignrel->relid, rel, fpinfo->attrs_used, false, retrieved_attrs
+            buf,
+            rte,
+            foreignrel->relid,
+            rel,
+            fpinfo->attrs_used,
+            false,
+            get_plan_rowmark(root->rowMarks, foreignrel->relid) != NULL,
+            retrieved_attrs
         );
         table_close(rel, NoLock);
     }
@@ -2667,6 +2676,7 @@ deparseTargetList(
     Relation rel,
     Bitmapset* attrs_used,
     bool qualify_col,
+    bool rowmarked,
     List** retrieved_attrs
 ) {
     TupleDesc tupdesc = RelationGetDescr(rel);
@@ -2706,8 +2716,12 @@ deparseTargetList(
 
     /*
      * check for ctid and oid
+     *
+     * A row mark on a partitioned or inheritance parent asks every child for
+     * ctid. Nothing reads it for a foreign row, which cannot be locked.
      */
-    if (bms_is_member(
+    if (!rowmarked &&
+        bms_is_member(
             SelfItemPointerAttributeNumber - FirstLowInvalidHeapAttributeNumber,
             attrs_used
         )) {
